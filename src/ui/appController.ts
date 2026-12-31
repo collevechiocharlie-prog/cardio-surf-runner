@@ -47,6 +47,51 @@ function bootstrapTvReceiver(): void {
   let latestSnapshot: FrameSnapshot | null = null;
   let lastRenderedPhase = '';
 
+  const params = new URLSearchParams(window.location.search);
+  const showcaseMode = params.get('showcase');
+  if (showcaseMode) {
+    const isDuck = showcaseMode === 'duck';
+    latestSnapshot = {
+      phase: 'playing',
+      timeSec: 1.4,
+      speed: 20,
+      distance: 15,
+      score: 1240,
+      coinsCollected: 18,
+      bestScore: 2500,
+      hearts: 3,
+      maxHearts: 3,
+      practiceMode: false,
+      combo: 4,
+      hitFlash: 0,
+      coinFlash: 0,
+      camShake: 0,
+      calProgress: 1,
+      countdownValue: 0,
+      player: {
+        x: 0,
+        y: 0,
+        targetLane: 0,
+        isJumping: false,
+        isDucking: isDuck,
+        invuln: false,
+        runCycle: 1.1,
+        laneTilt: 0,
+      },
+      obstacles: [
+        { id: 1, k: 2, l: -1, z: -13.5, len: 11.5, c: 0 },
+        { id: 2, k: 1, l: 0, z: -7.5, len: 1.4, c: 0 },
+        { id: 3, k: 0, l: 1, z: -7.5, len: 1.4, c: 0 },
+        { id: 4, k: 2, l: 1, z: -26, len: 11.5, c: 1 },
+      ],
+      coins: [
+        { id: 10, l: 0, z: -3.2, y: 1.0 },
+        { id: 11, l: 0, z: -5.2, y: 1.0 },
+        { id: 12, l: 1, z: -7.5, y: 2.3 },
+      ],
+    };
+  }
+
   window.__onTvFrame = (snap: FrameSnapshot) => {
     latestSnapshot = snap;
   };
