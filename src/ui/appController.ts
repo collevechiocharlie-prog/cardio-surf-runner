@@ -76,8 +76,8 @@ function bootstrapTvReceiver(): void {
   const params = new URLSearchParams(window.location.search);
   const showcaseMode = params.get('showcase');
   if (showcaseMode) {
-    const isDay = showcaseMode === 'day' || showcaseMode === 'ramp';
-    const isRamp = showcaseMode === 'ramp' || showcaseMode === 'day';
+    const isDay = showcaseMode === 'day' || showcaseMode === 'ramp' || showcaseMode === 'tunnel';
+    const isRamp = showcaseMode === 'ramp' || showcaseMode === 'day' || showcaseMode === 'tunnel';
     ingestSnapshot({
       phase: 'playing',
       theme: isDay ? 'day' : 'night',
@@ -87,6 +87,7 @@ function bootstrapTvReceiver(): void {
       timeSec: 1.4,
       speed: 20,
       distance: 15,
+      tunnelZ: showcaseMode === 'tunnel' ? -38 : null,
       score: 1840,
       coinsCollected: 24,
       totalCoins: 360,

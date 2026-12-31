@@ -14,7 +14,9 @@ export class PoseTracker {
   private lastInferMs = 0;
   private hasFreshCallbackFrame = false;
   private attachedVideo: HTMLVideoElement | null = null;
-  private readonly minIntervalMs = 12;
+  // 28ms cadence aligns cleanly with 30fps camera frames (no 36ms frame-skip bug!)
+  // while leaving ample main-thread budget for locked 60 FPS Three.js rendering.
+  private readonly minIntervalMs = 28;
 
   /**
    * When dual-screen TV Presentation is active, switching MediaPipe to CPU (XNNPACK SIMD)
@@ -42,7 +44,7 @@ export class PoseTracker {
 
       const baseConfig = {
         runningMode: 'VIDEO' as const,
-        numPoses: 4,
+        numPoses: 3,
         minPoseDetectionConfidence: 0.42,
         minPosePresenceConfidence: 0.42,
         minTrackingConfidence: 0.42,

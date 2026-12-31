@@ -18,7 +18,7 @@ export class CameraManager {
         facingMode: { ideal: 'user' },
         width: { ideal: 320, max: 480 },
         height: { ideal: 240, max: 360 },
-        frameRate: { ideal: 60, min: 30 },
+        frameRate: { ideal: 30, max: 30 },
       },
     };
 

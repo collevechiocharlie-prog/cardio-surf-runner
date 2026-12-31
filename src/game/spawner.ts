@@ -21,7 +21,8 @@ export class WaveSpawner {
 
   /**
    * Generates a guaranteed-solvable obstacle + coin wave at spawnZ.
-   * Includes occasional ramped trains so the runner can climb onto train roofs.
+   * Includes ramped trains AND closely spaced train-to-train jump gaps
+   * (with bridging coin arcs) so the runner can leap from roof to roof!
    */
   spawnWave(spawnZ: number, speed: number, rng: () => number = Math.random): SpawnedWave {
     const obstacles: ObstacleEntity[] = [];
@@ -34,55 +35,53 @@ export class WaveSpawner {
     const patternRoll = rng();
     let waveDepth = 10;
 
-    if (patternRoll < 0.26) {
-      // Pattern 1: RAMPED TRAIN ROOFTOP RUN!
-      // Spawn a train with a boarding ramp right in front on safeLane + rooftop coin trail
-      const trainZ = spawnZ - GAME_CONSTANTS.RAMP_LENGTH - 1.5;
-      const rampZ = trainZ + TRAIN_LEN * 0.5 + GAME_CONSTANTS.RAMP_LENGTH * 0.5;
+    if (patternRoll < 0.30) {
+      // Pattern 1: RAMPED TRAIN + TRAIN-TO-TRAIN ROOFTOP JUMP!
+      const train1Z = spawnZ - GAME_CONSTANTS.RAMP_LENGTH - 1.5;
+      const rampZ = train1Z + TRAIN_LEN * 0.5 + GAME_CONSTANTS.RAMP_LENGTH * 0.5;
 
       obstacles.push(this.makeObstacle('ramp', safeLane, rampZ, rng));
-      obstacles.push(this.makeObstacle('train', safeLane, trainZ, rng));
+      obstacles.push(this.makeObstacle('train', safeLane, train1Z, rng));
 
-      // Coins guiding up the ramp & along the train roof
+      // Coins guiding up the ramp & across Train 1 roof
       this.addRampCoinClimb(coins, safeLane, rampZ);
-      this.addCoinLine(
-        coins,
-        safeLane,
-        trainZ + 4.2,
-        5,
-        2.1,
-        GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95
-      );
+      this.addCoinLine(coins, safeLane, train1Z + 4.0, 4, 2.2, GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95);
 
-      // Sometimes chain a second train right behind for an extended rooftop sprint!
-      const chainSecond = rng() < 0.55;
-      if (chainSecond) {
-        const secondTrainZ = trainZ - TRAIN_LEN - 0.8;
-        obstacles.push(this.makeObstacle('train', safeLane, secondTrainZ, rng));
-        this.addCoinLine(
-          coins,
-          safeLane,
-          secondTrainZ + 4.2,
-          5,
-          2.1,
-          GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95
-        );
+      // Train 2 placed close enough (~5.8m gap) to jump cleanly from Train 1's roof onto Train 2!
+      const jumpGap = 5.6;
+      const train2Z = train1Z - TRAIN_LEN - jumpGap;
+      const hopMode = rng();
+
+      if (hopMode < 0.55) {
+        // Straight ahead train-to-train jump in the same lane with a bridging high coin arc
+        obstacles.push(this.makeObstacle('train', safeLane, train2Z, rng));
+        const gapCenterZ = train1Z - TRAIN_LEN * 0.5 - jumpGap * 0.5;
+        this.addRooftopJumpArc(coins, safeLane, gapCenterZ);
+        this.addCoinLine(coins, safeLane, train2Z + 3.8, 4, 2.2, GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95);
+
+        // Optional adjacent parallel train to hop sideways onto!
+        const adjLanes = LANES.filter((l) => Math.abs(l - safeLane) === 1);
+        const adjLane = adjLanes[Math.floor(rng() * adjLanes.length)];
+        obstacles.push(this.makeObstacle('train', adjLane, train2Z - 4.5, rng));
+      } else {
+        // Diagonal / adjacent-lane train-to-train jump!
+        const adjLanes = LANES.filter((l) => Math.abs(l - safeLane) === 1);
+        const nextLane = adjLanes[Math.floor(rng() * adjLanes.length)];
+        const train2DiagZ = train1Z - TRAIN_LEN - 4.5;
+        obstacles.push(this.makeObstacle('train', nextLane, train2DiagZ, rng));
+        this.addCoinLine(coins, nextLane, train2DiagZ + 4.0, 5, 2.1, GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95);
+        this.lastSafeLane = nextLane;
       }
 
-      // Place another train or obstacle in one of the other lanes for variety
+      // Ground obstacle in another lane for visual richness
       const otherLanes = LANES.filter((l) => l !== safeLane);
-      const sideTrainLane = otherLanes[Math.floor(rng() * otherLanes.length)];
-      obstacles.push(this.makeObstacle('train', sideTrainLane, trainZ - 2, rng));
-
-      const thirdLane = otherLanes.find((l) => l !== sideTrainLane)!;
-      if (rng() < 0.6) {
-        obstacles.push(
-          this.makeObstacle(rng() < 0.5 ? 'low_barrier' : 'overhead_sign', thirdLane, spawnZ, rng)
-        );
+      const sideLane = otherLanes[Math.floor(rng() * otherLanes.length)];
+      if (rng() < 0.65) {
+        obstacles.push(this.makeObstacle('low_barrier', sideLane, spawnZ, rng));
       }
 
-      waveDepth = chainSecond ? 28 : 18;
-    } else if (patternRoll < 0.44) {
+      waveDepth = 31;
+    } else if (patternRoll < 0.48) {
       // Pattern 2: Two trains + 1 open lane with coin line
       for (const lane of LANES) {
         if (lane === safeLane) {
@@ -92,14 +91,14 @@ export class WaveSpawner {
         }
       }
       waveDepth = 14;
-    } else if (patternRoll < 0.62) {
-      // Pattern 3: Full-width Jump Barriers (all 3 lanes require a jump!) with coin arc
+    } else if (patternRoll < 0.66) {
+      // Pattern 3: Full-width Jump Barriers with coin arc
       for (const lane of LANES) {
         obstacles.push(this.makeObstacle('low_barrier', lane, spawnZ, rng));
       }
       this.addJumpCoinArc(coins, safeLane, spawnZ);
       waveDepth = 6;
-    } else if (patternRoll < 0.78) {
+    } else if (patternRoll < 0.82) {
       // Pattern 4: Full-width Overhead Duck Signs with low coin line
       for (const lane of LANES) {
         obstacles.push(this.makeObstacle('overhead_sign', lane, spawnZ, rng));
@@ -166,23 +165,35 @@ export class WaveSpawner {
 
   private addRampCoinClimb(coins: CoinEntity[], lane: Lane, rampCenterZ: number): void {
     const half = GAME_CONSTANTS.RAMP_LENGTH * 0.5;
-    const steps = 3;
-    for (let i = 0; i < steps; i++) {
-      const frac = (i + 0.5) / steps;
-      const z = rampCenterZ + half - frac * GAME_CONSTANTS.RAMP_LENGTH;
-      const y = frac * GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95;
+    for (let i = 0; i < 3; i++) {
+      const frac = (i + 0.5) / 3;
       coins.push({
         id: this.nextId++,
         lane,
-        z,
-        y,
+        z: rampCenterZ + half - frac * GAME_CONSTANTS.RAMP_LENGTH,
+        y: frac * GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95,
+        collected: false,
+      });
+    }
+  }
+
+  private addRooftopJumpArc(coins: CoinEntity[], lane: Lane, centerZ: number): void {
+    const base = GAME_CONSTANTS.TRAIN_ROOF_Y;
+    const offsets = [-2.2, 0, 2.2];
+    const heights = [base + 1.85, base + 2.5, base + 1.85];
+    for (let i = 0; i < offsets.length; i++) {
+      coins.push({
+        id: this.nextId++,
+        lane,
+        z: centerZ + offsets[i],
+        y: heights[i],
         collected: false,
       });
     }
   }
 
   private addJumpCoinArc(coins: CoinEntity[], lane: Lane, centerZ: number): void {
-    const offsets = [-4.2, -2.1, 0, 2.1, 4.2];
+    const offsets = [-4.0, -2.0, 0, 2.0, 4.0];
     const heights = [1.2, 2.35, 2.85, 2.35, 1.2];
     for (let i = 0; i < offsets.length; i++) {
       coins.push({

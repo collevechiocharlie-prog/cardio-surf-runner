@@ -56,6 +56,7 @@ export interface FrameSnapshot {
   timeSec: number;
   speed: number;
   distance: number;
+  tunnelZ: number | null;
   score: number;
   coinsCollected: number;
   totalCoins: number;

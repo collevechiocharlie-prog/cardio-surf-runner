@@ -11,7 +11,7 @@ function createCanvas(width: number, height: number): [HTMLCanvasElement, Canvas
 function toTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   if (repeatX !== 1 || repeatY !== 1) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -27,7 +27,6 @@ function toTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1): THREE.C
 export function createDuckSignTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(512, 256);
 
-  // Dark brushed industrial steel sign backing
   const bgGrad = ctx.createLinearGradient(0, 0, 0, 256);
   bgGrad.addColorStop(0, '#1e293b');
   bgGrad.addColorStop(0.5, '#0f172a');
@@ -35,7 +34,6 @@ export function createDuckSignTexture(): THREE.CanvasTexture {
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Top & bottom diagonal magenta/dark warning chevron strips
   const drawStripes = (y: number, h: number) => {
     ctx.save();
     ctx.beginPath();
@@ -58,31 +56,16 @@ export function createDuckSignTexture(): THREE.CanvasTexture {
   drawStripes(0, 28);
   drawStripes(224, 32);
 
-  // Metallic inner bezel
   ctx.strokeStyle = '#38bdf8';
   ctx.lineWidth = 6;
   ctx.strokeRect(10, 36, 492, 180);
 
-  // Corner rivet bolts
-  ctx.fillStyle = '#94a3b8';
-  for (const [rx, ry] of [
-    [24, 50],
-    [488, 50],
-    [24, 202],
-    [488, 202],
-  ]) {
-    ctx.beginPath();
-    ctx.arc(rx, ry, 5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Helper to draw a crisp glowing downward arrow
   const drawDownArrow = (cx: number, cy: number, scale: number) => {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
     ctx.shadowColor = '#22d3ee';
-    ctx.shadowBlur = 18;
+    ctx.shadowBlur = 14;
     ctx.fillStyle = '#22d3ee';
     ctx.beginPath();
     ctx.moveTo(-18, -48);
@@ -94,21 +77,16 @@ export function createDuckSignTexture(): THREE.CanvasTexture {
     ctx.lineTo(-18, -2);
     ctx.closePath();
     ctx.fill();
-
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#ecfeff';
     ctx.stroke();
     ctx.restore();
   };
 
-  // Three prominent downward arrows (left, center-large, right) + bold DUCK label
   drawDownArrow(92, 126, 0.92);
   drawDownArrow(420, 126, 0.92);
 
-  // Center big downward arrow + "DUCK" badge
   ctx.save();
-  ctx.shadowColor = '#f472b6';
-  ctx.shadowBlur = 16;
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 54px "Inter", "Arial Black", sans-serif';
   ctx.textAlign = 'center';
@@ -116,10 +94,7 @@ export function createDuckSignTexture(): THREE.CanvasTexture {
   ctx.fillText('DUCK', 256, 86);
   ctx.restore();
 
-  // Wide chevron arrow right underneath "DUCK"
   ctx.save();
-  ctx.shadowColor = '#22d3ee';
-  ctx.shadowBlur = 20;
   ctx.fillStyle = '#22d3ee';
   ctx.beginPath();
   ctx.moveTo(192, 132);
@@ -141,7 +116,6 @@ export function createDuckSignTexture(): THREE.CanvasTexture {
 export function createJumpBarrierTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(512, 192);
 
-  // High-contrast yellow/black hazard diagonal stripe background
   ctx.fillStyle = '#f59e0b';
   ctx.fillRect(0, 0, 512, 192);
 
@@ -156,7 +130,6 @@ export function createJumpBarrierTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Dark center plaque so arrows & JUMP text pop unmistakably
   ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
   ctx.beginPath();
   ctx.roundRect(76, 20, 360, 152, 18);
@@ -168,8 +141,6 @@ export function createJumpBarrierTexture(): THREE.CanvasTexture {
   const drawUpArrow = (cx: number, cy: number) => {
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.shadowColor = '#fde047';
-    ctx.shadowBlur = 14;
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
     ctx.moveTo(0, -44);
@@ -228,13 +199,10 @@ export const TRAIN_LIVERIES: TrainLivery[] = [
   },
 ];
 
-/**
- * Realistic subway train front cab face texture (LED destination board, tinted cab glass, wipers, safety stripes).
- */
 export function createTrainFrontTexture(livery: TrainLivery): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(512, 512);
+  const [canvas, ctx] = createCanvas(384, 384);
+  ctx.scale(0.75, 0.75);
 
-  // Metallic silver/body gradient
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
   grad.addColorStop(0, livery.secondary);
   grad.addColorStop(0.55, livery.primary);
@@ -242,12 +210,10 @@ export function createTrainFrontTexture(livery: TrainLivery): THREE.CanvasTextur
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle vertical panel seam lines
   ctx.strokeStyle = 'rgba(15, 23, 42, 0.32)';
   ctx.lineWidth = 3;
   ctx.strokeRect(18, 18, 476, 476);
 
-  // Top LED destination display box
   ctx.fillStyle = '#020617';
   ctx.beginPath();
   ctx.roundRect(72, 34, 368, 66, 10);
@@ -256,17 +222,12 @@ export function createTrainFrontTexture(livery: TrainLivery): THREE.CanvasTextur
   ctx.lineWidth = 4;
   ctx.stroke();
 
-  ctx.save();
-  ctx.shadowColor = livery.routeColor;
-  ctx.shadowBlur = 12;
   ctx.fillStyle = livery.routeColor;
   ctx.font = 'bold 34px "Courier New", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(livery.routeLabel, 256, 68);
-  ctx.restore();
 
-  // Wide panoramic tinted cab windshield + center emergency door frame
   const glassGrad = ctx.createLinearGradient(60, 120, 452, 270);
   glassGrad.addColorStop(0, '#0f172a');
   glassGrad.addColorStop(0.35, '#1e3a5f');
@@ -277,7 +238,6 @@ export function createTrainFrontTexture(livery: TrainLivery): THREE.CanvasTextur
   ctx.roundRect(44, 122, 424, 152, 16);
   ctx.fill();
 
-  // Diagonal glossy glass highlight reflection
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(44, 122, 424, 152, 16);
@@ -290,26 +250,16 @@ export function createTrainFrontTexture(livery: TrainLivery): THREE.CanvasTextur
   ctx.lineTo(20, 290);
   ctx.closePath();
   ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(205, 110);
-  ctx.lineTo(235, 110);
-  ctx.lineTo(165, 290);
-  ctx.lineTo(135, 290);
-  ctx.closePath();
-  ctx.fill();
   ctx.restore();
 
-  // Rubber windshield seal + center mullion
   ctx.strokeStyle = '#020617';
   ctx.lineWidth = 10;
   ctx.beginPath();
   ctx.roundRect(44, 122, 424, 152, 16);
   ctx.stroke();
-
   ctx.fillStyle = '#0f172a';
   ctx.fillRect(246, 122, 20, 152);
 
-  // Windshield wiper blades
   ctx.strokeStyle = '#334155';
   ctx.lineWidth = 6;
   ctx.lineCap = 'round';
@@ -320,13 +270,11 @@ export function createTrainFrontTexture(livery: TrainLivery): THREE.CanvasTextur
   ctx.lineTo(315, 195);
   ctx.stroke();
 
-  // Bold livery racing stripe below windshield
   ctx.fillStyle = livery.accent;
   ctx.fillRect(0, 298, 512, 26);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 326, 512, 10);
 
-  // Headlight pods (left & right recessed housings)
   for (const hx of [56, 356]) {
     ctx.fillStyle = '#090d1a';
     ctx.beginPath();
@@ -336,15 +284,10 @@ export function createTrainFrontTexture(livery: TrainLivery): THREE.CanvasTextur
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Bright LED main headlight + red marker tail light
-    ctx.save();
-    ctx.shadowColor = '#fef08a';
-    ctx.shadowBlur = 18;
     ctx.fillStyle = '#fef9c3';
     ctx.beginPath();
     ctx.arc(hx + 34, 380, 16, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
 
     ctx.fillStyle = '#ef4444';
     ctx.beginPath();
@@ -352,7 +295,6 @@ export function createTrainFrontTexture(livery: TrainLivery): THREE.CanvasTextur
     ctx.fill();
   }
 
-  // Front grille + train number badge
   ctx.fillStyle = '#0f172a';
   ctx.fillRect(194, 356, 124, 52);
   ctx.fillStyle = '#e2e8f0';
@@ -361,7 +303,6 @@ export function createTrainFrontTexture(livery: TrainLivery): THREE.CanvasTextur
   ctx.textBaseline = 'middle';
   ctx.fillText('M-408', 256, 383);
 
-  // Bottom yellow/black anti-climber bumper hazard chevrons
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 442, 512, 70);
@@ -383,13 +324,10 @@ export function createTrainFrontTexture(livery: TrainLivery): THREE.CanvasTextur
   return toTexture(canvas);
 }
 
-/**
- * Realistic subway car side wall texture with sliding double doors, tinted passenger windows, and brushed metal ribbing.
- */
 export function createTrainSideTexture(livery: TrainLivery): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(1024, 256);
+  const [canvas, ctx] = createCanvas(512, 128);
+  ctx.scale(0.5, 0.5);
 
-  // Brushed stainless-steel / painted body base
   const bodyGrad = ctx.createLinearGradient(0, 0, 0, 256);
   bodyGrad.addColorStop(0, '#cbd5e1');
   bodyGrad.addColorStop(0.18, livery.secondary);
@@ -399,64 +337,38 @@ export function createTrainSideTexture(livery: TrainLivery): THREE.CanvasTexture
   ctx.fillStyle = bodyGrad;
   ctx.fillRect(0, 0, 1024, 256);
 
-  // Horizontal stainless-steel corrugation ribs along lower flank
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-  ctx.lineWidth = 2;
-  for (let y = 166; y < 224; y += 8) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(1024, y);
-    ctx.stroke();
-  }
-
-  // Accent livery stripes
   ctx.fillStyle = livery.accent;
   ctx.fillRect(0, 142, 1024, 16);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 160, 1024, 5);
 
-  // 3 sliding double-door bays + passenger windows between them
   const doorXs = [150, 462, 774];
   for (const dx of doorXs) {
-    // Door frame recess
     ctx.fillStyle = '#334155';
     ctx.fillRect(dx, 28, 104, 206);
     ctx.fillStyle = '#94a3b8';
     ctx.fillRect(dx + 4, 32, 46, 198);
     ctx.fillRect(dx + 54, 32, 46, 198);
 
-    // Door windows with warm interior light tint
-    const doorWinGrad = ctx.createLinearGradient(0, 44, 0, 126);
-    doorWinGrad.addColorStop(0, '#0f172a');
-    doorWinGrad.addColorStop(1, '#334155');
-    ctx.fillStyle = doorWinGrad;
+    ctx.fillStyle = '#1e293b';
     ctx.beginPath();
     ctx.roundRect(dx + 10, 46, 34, 82, 6);
     ctx.roundRect(dx + 60, 46, 34, 82, 6);
     ctx.fill();
 
-    // Door accent stripe continuation
     ctx.fillStyle = livery.accent;
     ctx.fillRect(dx + 4, 142, 46, 16);
     ctx.fillRect(dx + 54, 142, 46, 16);
   }
 
-  // Passenger windows with subtle warm interior glow
   const winXs = [26, 280, 366, 592, 678, 904];
   for (const wx of winXs) {
-    const wGrad = ctx.createLinearGradient(wx, 44, wx, 126);
-    wGrad.addColorStop(0, '#0b132b');
-    wGrad.addColorStop(0.55, '#1e3a5f');
-    wGrad.addColorStop(1, '#475569');
-    ctx.fillStyle = wGrad;
+    ctx.fillStyle = '#1e3a5f';
     ctx.beginPath();
     ctx.roundRect(wx, 44, 96, 80, 10);
     ctx.fill();
-
-    // Subtle warm interior ceiling light strip inside window
-    ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.25)';
     ctx.fillRect(wx + 10, 52, 76, 8);
-
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 5;
     ctx.stroke();
@@ -466,191 +378,169 @@ export function createTrainSideTexture(livery: TrainLivery): THREE.CanvasTexture
 }
 
 /**
- * Embossed gold coin face texture (lightning/star emblem + rim notches).
+ * Realistic grey railway ground with dark-grey crushed ballast gravel and weathered brown wooden
+ * railroad ties baked straight into one texture (eliminates 44 sleeper draw calls!).
  */
-export function createCoinFaceTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(256, 256);
-
-  const rad = ctx.createRadialGradient(110, 96, 18, 128, 128, 126);
-  rad.addColorStop(0, '#fef08a');
-  rad.addColorStop(0.55, '#facc15');
-  rad.addColorStop(0.88, '#ca8a04');
-  rad.addColorStop(1, '#854d0e');
-  ctx.fillStyle = rad;
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Outer milled ring
-  ctx.strokeStyle = '#fef9c3';
-  ctx.lineWidth = 10;
-  ctx.beginPath();
-  ctx.arc(128, 128, 108, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#a16207';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.arc(128, 128, 92, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Crisp lightning bolt emblem
-  ctx.fillStyle = '#fef9c3';
-  ctx.strokeStyle = '#92400e';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(142, 54);
-  ctx.lineTo(82, 136);
-  ctx.lineTo(124, 136);
-  ctx.lineTo(110, 202);
-  ctx.lineTo(174, 118);
-  ctx.lineTo(132, 118);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  return toTexture(canvas);
-}
-
-/**
- * Gritty railway ballast gravel & concrete track bed texture.
- */
-export function createTrackBedTexture(): THREE.CanvasTexture {
+export function createRealisticTrackTexture(isDay: boolean): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(512, 512);
-  ctx.fillStyle = '#182032';
+
+  // Realistic neutral grey railway ground base
+  ctx.fillStyle = isDay ? '#8d9299' : '#4a4f57';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Deterministic gravel speckles for realistic railway ballast depth
-  let s = 1337;
+  // Crushed gravel ballast texture speckles
+  let s = isDay ? 4242 : 1337;
   const rand = () => {
     s = (s * 1664525 + 1013904223) % 4294967296;
     return s / 4294967296;
   };
-
-  for (let i = 0; i < 4200; i++) {
+  for (let i = 0; i < 3600; i++) {
     const x = rand() * 512;
     const y = rand() * 512;
-    const sz = 1.5 + rand() * 3.5;
-    const shade = Math.floor(24 + rand() * 44);
-    ctx.fillStyle = `rgb(${shade}, ${shade + 7}, ${shade + 18})`;
+    const sz = 1.5 + rand() * 3.0;
+    const base = isDay ? 115 : 54;
+    const shade = Math.floor(base + rand() * 44);
+    ctx.fillStyle = `rgb(${shade}, ${shade}, ${shade - 2})`;
     ctx.fillRect(x, y, sz, sz);
   }
 
-  // Subtle rail bed dark oil channels under the 3 tracks
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
-  for (const cx of [96, 256, 416]) {
-    ctx.fillRect(cx - 42, 0, 84, 512);
+  // Three dark-grey gravel ballast beds (one per lane)
+  const laneCenters = [118, 256, 394];
+  for (const cx of laneCenters) {
+    const bedGrad = ctx.createLinearGradient(cx - 56, 0, cx + 56, 0);
+    if (isDay) {
+      bedGrad.addColorStop(0, 'rgba(72, 75, 80, 0)');
+      bedGrad.addColorStop(0.18, 'rgba(66, 68, 72, 0.72)');
+      bedGrad.addColorStop(0.5, 'rgba(54, 56, 60, 0.85)');
+      bedGrad.addColorStop(0.82, 'rgba(66, 68, 72, 0.72)');
+      bedGrad.addColorStop(1, 'rgba(72, 75, 80, 0)');
+    } else {
+      bedGrad.addColorStop(0, 'rgba(28, 30, 34, 0)');
+      bedGrad.addColorStop(0.18, 'rgba(34, 36, 40, 0.78)');
+      bedGrad.addColorStop(0.5, 'rgba(24, 26, 30, 0.92)');
+      bedGrad.addColorStop(0.82, 'rgba(34, 36, 40, 0.78)');
+      bedGrad.addColorStop(1, 'rgba(28, 30, 34, 0)');
+    }
+    ctx.fillStyle = bedGrad;
+    ctx.fillRect(cx - 56, 0, 112, 512);
   }
 
-  return toTexture(canvas, 1, 18);
+  // Weathered brown wooden railroad ties (sleepers) baked directly into the track bed!
+  for (let y = 10; y < 512; y += 32) {
+    for (const cx of laneCenters) {
+      // Subtle drop shadow under wooden tie
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      ctx.fillRect(cx - 46, y + 3, 92, 13);
+
+      // Rich brown timber tie with subtle grain variation
+      ctx.fillStyle = isDay ? '#6b4c35' : '#4f3726';
+      ctx.fillRect(cx - 46, y, 92, 12);
+      ctx.fillStyle = isDay ? '#7c593f' : '#5e422e';
+      ctx.fillRect(cx - 44, y + 2, 88, 4);
+
+      // Dark iron tie plates where rails sit
+      ctx.fillStyle = '#2b2f36';
+      ctx.fillRect(cx - 33, y - 1, 10, 14);
+      ctx.fillRect(cx + 23, y - 1, 10, 14);
+    }
+  }
+
+  // Dark-grey steel rail highlights painted along each track
+  for (const cx of laneCenters) {
+    for (const offset of [-28, 28]) {
+      ctx.fillStyle = isDay ? '#4b5563' : '#374151';
+      ctx.fillRect(cx + offset - 3, 0, 6, 512);
+      ctx.fillStyle = isDay ? '#cbd5e1' : '#9ca3af';
+      ctx.fillRect(cx + offset - 1, 0, 2, 512);
+    }
+  }
+
+  return toTexture(canvas, 1, 16);
 }
 
 /**
- * Realistic lit cityscape skyscraper window grid texture.
+ * High-performance 2D painted cityscape/skyline side backdrop (replaces 36 3D buildings!).
+ * Drawn with transparent sky at top so the real 3D sky & horizon shine cleanly above the rooftops.
  */
-export function createBuildingFacadeTexture(variant: number): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(256, 512);
-  const bases = ['#131c31', '#172554', '#1e1b4b', '#182235'];
-  ctx.fillStyle = bases[variant % bases.length];
-  ctx.fillRect(0, 0, 256, 512);
+export function create2DSceneryBackdropTexture(isDay: boolean): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(1024, 384);
+  ctx.clearRect(0, 0, 1024, 384);
 
-  let s = 9001 + variant * 777;
+  let s = isDay ? 8080 : 3030;
   const rand = () => {
     s = (s * 1664525 + 1013904223) % 4294967296;
     return s / 4294967296;
   };
 
-  const litPalette = ['#38bdf8', '#fde68a', '#f472b6', '#e0f2fe', '#fb923c'];
+  // Back silhouette layer for rich 2D parallax depth
+  const backColors = isDay ? ['#cbd5e1', '#dbeafe', '#e2e8f0'] : ['#0f172a', '#172038', '#1e1b4b'];
+  let bx = 0;
+  while (bx < 1024) {
+    const bw = 54 + Math.floor(rand() * 58);
+    const bh = 180 + Math.floor(rand() * 155);
+    ctx.fillStyle = backColors[Math.floor(rand() * backColors.length)];
+    ctx.fillRect(bx, 384 - bh, bw, bh);
+    bx += bw - 6;
+  }
 
-  // Concrete horizontal floor ledges
-  for (let y = 16; y < 500; y += 34) {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
-    ctx.fillRect(0, y - 4, 256, 3);
-    for (let x = 14; x < 242; x += 38) {
-      const lit = rand() < 0.42;
-      if (lit) {
-        ctx.fillStyle = litPalette[Math.floor(rand() * litPalette.length)];
-        ctx.globalAlpha = 0.55 + rand() * 0.45;
-      } else {
-        ctx.fillStyle = '#090d1a';
-        ctx.globalAlpha = 0.85;
+  // Foreground detailed 2D buildings along the track edge
+  const dayPalettes = ['#f8fafc', '#f1f5f9', '#fef3c7', '#e0f2fe', '#ede9fe'];
+  const nightPalettes = ['#162038', '#1c2541', '#1e1b4b', '#1b263b'];
+  const nightLights = ['#38bdf8', '#fde68a', '#f472b6', '#fb923c', '#e0f2fe'];
+
+  let fx = 0;
+  while (fx < 1024) {
+    const bw = 66 + Math.floor(rand() * 56);
+    const bh = 135 + Math.floor(rand() * 185);
+    const topY = 384 - bh;
+
+    const baseColor = isDay
+      ? dayPalettes[Math.floor(rand() * dayPalettes.length)]
+      : nightPalettes[Math.floor(rand() * nightPalettes.length)];
+
+    // Building facade body
+    ctx.fillStyle = baseColor;
+    ctx.fillRect(fx, topY, bw - 4, bh);
+
+    // Subtle shaded side edge for 2.5D depth illusion on a flat 2D plane!
+    ctx.fillStyle = isDay ? 'rgba(100, 116, 139, 0.22)' : 'rgba(2, 6, 23, 0.45)';
+    ctx.fillRect(fx + bw - 14, topY, 10, bh);
+
+    // Roofline ledge / neon trim
+    ctx.fillStyle = isDay ? '#94a3b8' : nightLights[Math.floor(rand() * nightLights.length)];
+    ctx.fillRect(fx, topY, bw - 4, 5);
+
+    // Windows grid
+    for (let wy = topY + 14; wy < 354; wy += 20) {
+      for (let wx = fx + 8; wx < fx + bw - 18; wx += 16) {
+        if (isDay) {
+          ctx.fillStyle = '#7dd3fc';
+          ctx.fillRect(wx, wy, 10, 12);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+          ctx.fillRect(wx, wy, 5, 5);
+        } else {
+          const lit = rand() < 0.45;
+          ctx.fillStyle = lit ? nightLights[Math.floor(rand() * nightLights.length)] : '#090d1a';
+          ctx.globalAlpha = lit ? 0.65 + rand() * 0.35 : 0.85;
+          ctx.fillRect(wx, wy, 10, 12);
+          ctx.globalAlpha = 1;
+        }
       }
-      ctx.fillRect(x, y, 24, 20);
-      ctx.globalAlpha = 1;
     }
+
+    // Concrete retaining wall along the bottom edge
+    ctx.fillStyle = isDay ? '#9ca3af' : '#334155';
+    ctx.fillRect(fx, 356, bw, 28);
+    ctx.fillStyle = isDay ? '#6b7280' : '#1e293b';
+    ctx.fillRect(fx, 356, bw, 4);
+
+    fx += bw;
   }
 
-  return toTexture(canvas);
-}
-
-/**
- * Bright sunlit daytime railway ballast texture for Light Mode.
- */
-export function createDayTrackBedTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(512, 512);
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(0, 0, 512, 512);
-
-  let s = 4242;
-  const rand = () => {
-    s = (s * 1664525 + 1013904223) % 4294967296;
-    return s / 4294967296;
-  };
-
-  for (let i = 0; i < 4200; i++) {
-    const x = rand() * 512;
-    const y = rand() * 512;
-    const sz = 1.5 + rand() * 3.5;
-    const shade = Math.floor(155 + rand() * 68);
-    ctx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade - 10})`;
-    ctx.fillRect(x, y, sz, sz);
-  }
-
-  ctx.fillStyle = 'rgba(71, 85, 105, 0.22)';
-  for (const cx of [96, 256, 416]) {
-    ctx.fillRect(cx - 42, 0, 84, 512);
-  }
-
-  return toTexture(canvas, 1, 18);
-}
-
-/**
- * Bright light-colored modern daytime skyscraper facade texture.
- */
-export function createDayBuildingFacadeTexture(variant: number): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(256, 512);
-  const bases = ['#f8fafc', '#f1f5f9', '#fef3c7', '#e0f2fe'];
-  ctx.fillStyle = bases[variant % bases.length];
-  ctx.fillRect(0, 0, 256, 512);
-
-  let s = 7001 + variant * 521;
-  const rand = () => {
-    s = (s * 1664525 + 1013904223) % 4294967296;
-    return s / 4294967296;
-  };
-
-  const windowTints = ['#7dd3fc', '#93c5fd', '#bae6fd', '#60a5fa'];
-
-  for (let y = 16; y < 500; y += 34) {
-    ctx.fillStyle = 'rgba(100, 116, 139, 0.16)';
-    ctx.fillRect(0, y - 4, 256, 3);
-    for (let x = 14; x < 242; x += 38) {
-      const tint = windowTints[Math.floor(rand() * windowTints.length)];
-      ctx.fillStyle = tint;
-      ctx.fillRect(x, y, 24, 20);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + 12, y);
-      ctx.lineTo(x, y + 12);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(100, 116, 139, 0.35)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(x, y, 24, 20);
-    }
-  }
-
-  return toTexture(canvas);
+  const tex = toTexture(canvas, 3, 1);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
 }
 
 /**
@@ -686,9 +576,6 @@ export function createRampDeckTexture(): THREE.CanvasTexture {
   }
 
   for (const cy of [120, 260, 400]) {
-    ctx.save();
-    ctx.shadowColor = '#4ade80';
-    ctx.shadowBlur = 14;
     ctx.strokeStyle = '#4ade80';
     ctx.lineWidth = 18;
     ctx.lineCap = 'round';
@@ -698,9 +585,45 @@ export function createRampDeckTexture(): THREE.CanvasTexture {
     ctx.lineTo(128, cy - 24);
     ctx.lineTo(192, cy + 40);
     ctx.stroke();
-    ctx.restore();
   }
 
   return toTexture(canvas);
 }
 
+/**
+ * Concrete subway tunnel interior texture with arch ribs, tiled safety stripe, and glowing ceiling strips.
+ */
+export function createTunnelInteriorTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(512, 512);
+
+  // Dark concrete tunnel lining
+  ctx.fillStyle = '#2b303a';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Concrete segment arch ribs along the tunnel length (V axis)
+  for (let y = 0; y < 512; y += 64) {
+    ctx.fillStyle = '#1f242d';
+    ctx.fillRect(0, y, 512, 10);
+    ctx.fillStyle = '#3c4352';
+    ctx.fillRect(0, y + 10, 512, 4);
+  }
+
+  // Tiled subway lower wall safety bands (near left & right edges of the half-cylinder U=0..1)
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, 0, 62, 512);
+  ctx.fillRect(450, 0, 62, 512);
+
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(58, 0, 12, 512);
+  ctx.fillRect(442, 0, 12, 512);
+
+  // Glowing overhead fluorescent strip lights along the center arch crown (U ~ 0.5)
+  for (let y = 18; y < 512; y += 64) {
+    ctx.fillStyle = '#fef9c3';
+    ctx.fillRect(236, y, 40, 34);
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+    ctx.fillRect(222, y - 4, 68, 42);
+  }
+
+  return toTexture(canvas, 1, 4);
+}

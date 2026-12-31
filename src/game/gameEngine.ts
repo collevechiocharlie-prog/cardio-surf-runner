@@ -59,6 +59,9 @@ export class GameEngine {
   private lastCountdownBeep = 4;
 
   private distanceUntilNextWave = 24;
+  private tunnelZ: number | null = null;
+  private nextTunnelDist = 95;
+  private coyoteTimerMs = 0;
   private obstacles: ObstacleEntity[] = [];
   private coins: CoinEntity[] = [];
 
@@ -189,6 +192,9 @@ export class GameEngine {
     this.spawner.reset();
     this.player = this.createInitialPlayer();
     this.distanceUntilNextWave = 24;
+    this.tunnelZ = null;
+    this.nextTunnelDist = 85;
+    this.coyoteTimerMs = 0;
   }
 
   // --- Player Control Inputs (Camera Pose, Keyboard, Touch) ---
@@ -210,9 +216,10 @@ export class GameEngine {
 
   triggerJump(): void {
     if (this.phase !== 'playing') return;
-    if (!this.player.isJumping) {
+    if (!this.player.isJumping || this.coyoteTimerMs > 0) {
       this.player.isJumping = true;
       this.player.vy = GAME_CONSTANTS.JUMP_VELOCITY;
+      this.coyoteTimerMs = 0;
       this.player.isDucking = false;
       this.player.duckTimerMs = 0;
       this.audio.playJump();
@@ -315,9 +322,13 @@ export class GameEngine {
       obs.z += dz;
     }
 
-    // Determine current ground support height (track = 0, ramp = sloped, train roof = TRAIN_ROOF_Y)
+    const wasOnTrain = this.player.onTrain;
     const { supportY, onTrain } = this.computeSupportSurface();
     this.player.onTrain = onTrain;
+
+    if (this.coyoteTimerMs > 0) {
+      this.coyoteTimerMs = Math.max(0, this.coyoteTimerMs - dt * 1000);
+    }
 
     if (this.player.isJumping) {
       this.player.y += this.player.vy * dt;
@@ -328,15 +339,28 @@ export class GameEngine {
         this.player.isJumping = false;
       }
     } else if (supportY > this.player.y) {
-      // Smoothly climb ramp or step onto roof
       this.player.y = supportY;
       this.player.vy = 0;
     } else if (this.player.y > supportY + 0.05) {
-      // Walked off the back or side of a train -> fall smoothly with gravity
+      // Walked off the back or side of a train -> grant 150ms coyote-time so train-to-train jumps feel effortless!
       this.player.isJumping = true;
       this.player.vy = 0;
+      if (wasOnTrain) {
+        this.coyoteTimerMs = 150;
+      }
     } else {
       this.player.y = supportY;
+    }
+
+    // Advance or occasionally spawn a decorative Subway Tunnel for variety
+    if (this.tunnelZ !== null) {
+      this.tunnelZ += dz;
+      if (this.tunnelZ > 42) {
+        this.tunnelZ = null;
+        this.nextTunnelDist = this.distance + 115 + Math.random() * 55;
+      }
+    } else if (this.distance >= this.nextTunnelDist) {
+      this.tunnelZ = -132;
     }
 
     // Duck timer
@@ -513,6 +537,7 @@ export class GameEngine {
       timeSec: this.timeSec,
       speed: Math.round(this.speed * 10) / 10,
       distance: Math.round(this.distance * 10) / 10,
+      tunnelZ: this.tunnelZ !== null ? Math.round(this.tunnelZ * 100) / 100 : null,
       score: Math.floor(this.score),
       coinsCollected: this.coinsCollected,
       totalCoins: liveTotalCoins,
