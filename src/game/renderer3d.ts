@@ -89,8 +89,9 @@ export class Renderer3D {
   private currentSkinId: SkinId = 'cyber_cyan';
   private paused = false;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, options: { tvOptimized?: boolean } = {}) {
     this.container = container;
+    const tvOptimized = Boolean(options.tvOptimized);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0b1124);
@@ -103,10 +104,12 @@ export class Renderer3D {
     this.camera.lookAt(0, 1.8, -14);
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !tvOptimized,
+      stencil: false,
+      preserveDrawingBuffer: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(tvOptimized ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;

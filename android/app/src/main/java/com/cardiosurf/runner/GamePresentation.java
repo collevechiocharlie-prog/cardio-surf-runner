@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Presentation;
 import android.content.Context;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebMessage;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -26,13 +28,14 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Dedicated Secondary Display Presentation for Samsung Smart View / Wireless Display / HDMI.
- * Renders https://localhost/?mode=tv so ONLY the clean 3D game appears on the TV
- * with zero controls, settings buttons, tuning drawers, or camera overlays.
+ * Uses Android WebMessage (zero JS script recompilation overhead) and frame coalescing so
+ * the TV WebView renders cleanly on requestAnimationFrame without IPC stalls.
  */
 public class GamePresentation extends Presentation {
 
     private final WebViewLocalServer localServer;
     private final String tvUrl;
+    private final Uri targetOrigin;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicReference<String> pendingFrame = new AtomicReference<>(null);
     private final AtomicBoolean dispatchScheduled = new AtomicBoolean(false);
@@ -48,6 +51,7 @@ public class GamePresentation extends Presentation {
             base = base.substring(0, base.length() - 1);
         }
         this.tvUrl = base + "/?mode=tv";
+        this.targetOrigin = Uri.parse(base);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -82,6 +86,7 @@ public class GamePresentation extends Presentation {
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
         tvWebView.setWebViewClient(new WebViewClient() {
             @Override
@@ -122,10 +127,15 @@ public class GamePresentation extends Presentation {
             if (!pageReady || tvWebView == null || !isShowing()) return;
             String frame = pendingFrame.getAndSet(null);
             if (frame == null) return;
-            tvWebView.evaluateJavascript(
-                    "window.__onTvFrame && window.__onTvFrame(" + frame + ");",
-                    null
-            );
+            try {
+                // postWebMessage avoids compiling & evaluating a new JS script 60 times/sec
+                tvWebView.postWebMessage(new WebMessage(frame), targetOrigin);
+            } catch (Exception e) {
+                tvWebView.evaluateJavascript(
+                        "window.__onTvFrame && window.__onTvFrame(" + frame + ");",
+                        null
+                );
+            }
         });
     }
 

@@ -8,22 +8,38 @@ type VideoWithFrameCallback = HTMLVideoElement & {
 export class PoseTracker {
   private landmarker: PoseLandmarker | null = null;
   private initPromise: Promise<void> | null = null;
+  private activeDelegate: 'GPU' | 'CPU' | null = null;
+  private preferCpu = false;
   private lastVideoTime = -1;
   private lastInferMs = 0;
   private hasFreshCallbackFrame = false;
   private attachedVideo: HTMLVideoElement | null = null;
   private readonly minIntervalMs = 12;
 
-  async init(): Promise<void> {
-    if (this.landmarker) return;
+  /**
+   * When dual-screen TV Presentation is active, switching MediaPipe to CPU (XNNPACK SIMD)
+   * keeps WebView #1 completely off Chromium's shared WebGL GPU thread so the TV WebView
+   * renders Three.js smoothly without GPU pipeline stalls.
+   */
+  async setPreferCpu(preferCpu: boolean): Promise<void> {
+    if (this.preferCpu === preferCpu) return;
+    this.preferCpu = preferCpu;
+    if (this.landmarker && this.activeDelegate !== (preferCpu ? 'CPU' : 'GPU')) {
+      this.close();
+      await this.init(preferCpu);
+    }
+  }
+
+  async init(preferCpu = this.preferCpu): Promise<void> {
+    this.preferCpu = preferCpu;
+    const desired: 'GPU' | 'CPU' = preferCpu ? 'CPU' : 'GPU';
+    if (this.landmarker && this.activeDelegate === desired) return;
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
       const vision = await FilesetResolver.forVisionTasks('./mediapipe/wasm');
       const modelAssetPath = './mediapipe/pose_landmarker_lite.task';
 
-      // Track up to 4 people simultaneously so our foreground selector can actively
-      // ignore people sitting on a couch or walking in the background.
       const baseConfig = {
         runningMode: 'VIDEO' as const,
         numPoses: 4,
@@ -32,26 +48,34 @@ export class PoseTracker {
         minTrackingConfidence: 0.42,
       };
 
-      try {
-        this.landmarker = await PoseLandmarker.createFromOptions(vision, {
+      const createWith = async (delegate: 'GPU' | 'CPU'): Promise<PoseLandmarker> =>
+        PoseLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath,
-            delegate: 'GPU',
+            delegate,
           },
           ...baseConfig,
         });
-      } catch {
-        this.landmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath,
-            delegate: 'CPU',
-          },
-          ...baseConfig,
-        });
+
+      if (desired === 'CPU') {
+        this.landmarker = await createWith('CPU');
+        this.activeDelegate = 'CPU';
+      } else {
+        try {
+          this.landmarker = await createWith('GPU');
+          this.activeDelegate = 'GPU';
+        } catch {
+          this.landmarker = await createWith('CPU');
+          this.activeDelegate = 'CPU';
+        }
       }
     })();
 
-    return this.initPromise;
+    try {
+      await this.initPromise;
+    } finally {
+      this.initPromise = null;
+    }
   }
 
   private ensureVideoFrameHook(video: HTMLVideoElement): void {
@@ -68,10 +92,6 @@ export class PoseTracker {
     }
   }
 
-  /**
-   * Returns all detected poses in the frame (empty array if none),
-   * or undefined if no new video frame was ready.
-   */
   detectAll(video: HTMLVideoElement, nowMs: number): PoseLandmark2D[][] | undefined {
     if (!this.landmarker) return undefined;
     if (video.readyState < 2 || video.videoWidth === 0) return undefined;
@@ -104,6 +124,7 @@ export class PoseTracker {
   close(): void {
     this.landmarker?.close();
     this.landmarker = null;
+    this.activeDelegate = null;
     this.initPromise = null;
     this.attachedVideo = null;
     this.hasFreshCallbackFrame = false;

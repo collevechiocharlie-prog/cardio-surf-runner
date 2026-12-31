@@ -1,5 +1,6 @@
 export type Difficulty = 'chill' | 'normal' | 'intense';
 export type ThemeMode = 'night' | 'day';
+export type SmartViewMode = 'dual_screen' | 'clean_mirror';
 export type SkinId = 'cyber_cyan' | 'solar_blaze' | 'midnight_stealth' | 'mint_pulse' | 'gold_champion';
 export type DeathEffectId = 'classic_sparks' | 'neon_confetti' | 'electric_shock' | 'gold_burst';
 
@@ -16,6 +17,7 @@ export interface TuningConfig {
   soundEnabled: boolean;
   autoHideControlsOnMirror: boolean;
   show3dOnTabletWhileCasting: boolean;
+  smartViewMode: SmartViewMode;
   practiceMode: boolean;
   difficulty: Difficulty;
   theme: ThemeMode;
@@ -177,6 +179,7 @@ export const DEFAULT_TUNING: TuningConfig = {
   soundEnabled: true,
   autoHideControlsOnMirror: true,
   show3dOnTabletWhileCasting: false,
+  smartViewMode: 'dual_screen',
   practiceMode: false,
   difficulty: 'normal',
   theme: 'night',

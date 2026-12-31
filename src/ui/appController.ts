@@ -45,15 +45,32 @@ export function bootstrapApp(): void {
 function bootstrapTvReceiver(): void {
   document.body.classList.add('tv-mode');
   const host = document.getElementById('game-canvas-host')!;
-  const renderer = new Renderer3D(host);
+  const renderer = new Renderer3D(host, { tvOptimized: true });
 
+  let latestSnapshot: FrameSnapshot | null = null;
+  let dirty = false;
   let lastRenderedPhase = '';
+  let lastAppliedTheme = '';
 
-  const renderTvFrame = (snap: FrameSnapshot): void => {
-    document.body.classList.toggle('day-theme', snap.theme === 'day');
-    renderer.applySnapshot(snap);
-    updateSharedHudAndOverlays(snap, lastRenderedPhase);
-    lastRenderedPhase = snap.phase;
+  const ingestSnapshot = (snap: FrameSnapshot): void => {
+    latestSnapshot = snap;
+    dirty = true;
+  };
+
+  // Receive frames via Android WebView.postWebMessage (zero JS script compilation overhead)
+  window.addEventListener('message', (ev: MessageEvent) => {
+    if (typeof ev.data === 'string' && ev.data.startsWith('{')) {
+      try {
+        ingestSnapshot(JSON.parse(ev.data) as FrameSnapshot);
+      } catch {
+        // Ignore malformed messages
+      }
+    }
+  });
+
+  // Fallback hook for evaluateJavascript / browser testing
+  window.__onTvFrame = (snap: FrameSnapshot) => {
+    ingestSnapshot(snap);
   };
 
   const params = new URLSearchParams(window.location.search);
@@ -61,7 +78,7 @@ function bootstrapTvReceiver(): void {
   if (showcaseMode) {
     const isDay = showcaseMode === 'day' || showcaseMode === 'ramp';
     const isRamp = showcaseMode === 'ramp' || showcaseMode === 'day';
-    const demoSnap: FrameSnapshot = {
+    ingestSnapshot({
       phase: 'playing',
       theme: isDay ? 'day' : 'night',
       skinId: isDay ? 'solar_blaze' : 'cyber_cyan',
@@ -85,7 +102,7 @@ function bootstrapTvReceiver(): void {
       countdownValue: 0,
       player: {
         x: 0,
-        y: isRamp ? 0 : 0,
+        y: 0,
         targetLane: 0,
         isJumping: false,
         isDucking: showcaseMode === 'duck',
@@ -121,14 +138,26 @@ function bootstrapTvReceiver(): void {
             { id: 11, l: 0, z: -5.2, y: 1.0 },
             { id: 12, l: 1, z: -7.5, y: 2.3 },
           ],
-    };
-    requestAnimationFrame(() => renderTvFrame(demoSnap));
+    });
   }
 
-  // Render immediately when native bridge delivers a frame (eliminates an extra rAF frame of latency)
-  window.__onTvFrame = (snap: FrameSnapshot) => {
-    renderTvFrame(snap);
+  // Strictly pace WebGL rendering inside requestAnimationFrame so Chromium's
+  // Presentation display compositor hits smooth 60 FPS vsync without stalls!
+  const tvLoop = (): void => {
+    if (dirty && latestSnapshot) {
+      dirty = false;
+      const snap = latestSnapshot;
+      if (snap.theme !== lastAppliedTheme) {
+        lastAppliedTheme = snap.theme;
+        document.body.classList.toggle('day-theme', snap.theme === 'day');
+      }
+      renderer.applySnapshot(snap);
+      updateSharedHudAndOverlays(snap, lastRenderedPhase);
+      lastRenderedPhase = snap.phase;
+    }
+    requestAnimationFrame(tvLoop);
   };
+  requestAnimationFrame(tvLoop);
 }
 
 /**
@@ -190,6 +219,7 @@ function bootstrapTabletController(): void {
     gestureEngine.updateTuning(tuning);
     videoEl.classList.toggle('mirrored', tuning.mirrorCamera);
     document.body.classList.toggle('day-theme', tuning.theme === 'day');
+    castBridge.setPreferPresentation(tuning.smartViewMode === 'dual_screen');
     syncPracticeCheckbox();
     syncTabletChrome(castBridge.getStatus());
   };
@@ -201,6 +231,7 @@ function bootstrapTabletController(): void {
     syncCoinBankBadges(shopProfile.totalCoins);
   });
 
+  castBridge.setPreferPresentation(tuning.smartViewMode === 'dual_screen');
   videoEl.classList.toggle('mirrored', tuning.mirrorCamera);
   document.body.classList.toggle('day-theme', tuning.theme === 'day');
   syncPracticeCheckbox();
@@ -256,7 +287,7 @@ function bootstrapTabletController(): void {
       if (!cameraManager.isActive()) {
         await cameraManager.start(videoEl);
       }
-      await poseTracker.init();
+      await poseTracker.init(castBridge.getMode() === 'presentation');
       cameraControlActive = true;
       gestureEngine.startCalibration(performance.now());
       engine.startCalibration();
@@ -421,6 +452,7 @@ function bootstrapTabletController(): void {
   };
 
   castBridge.onChange((status) => {
+    void poseTracker.setPreferCpu(status.mode === 'presentation');
     syncTabletChrome(status);
   });
 
@@ -615,50 +647,97 @@ function bootstrapTabletController(): void {
   }
 }
 
-function updateSharedHudAndOverlays(snap: FrameSnapshot, prevPhase: string): void {
-  const hitEl = document.getElementById('hit-vignette');
-  if (hitEl) hitEl.style.opacity = String(snap.hitFlash);
-  const coinEl = document.getElementById('coin-vignette');
-  if (coinEl) coinEl.style.opacity = String(snap.coinFlash);
+const hudCache = {
+  score: -1,
+  coins: -1,
+  best: -1,
+  speedKmh: -1,
+  combo: -1,
+  heartsKey: '',
+  practice: false,
+  calPct: -1,
+  countdown: -1,
+  hitFlash: -1,
+  coinFlash: -1,
+};
 
-  const hudEl = document.getElementById('hud')!;
+function updateSharedHudAndOverlays(snap: FrameSnapshot, prevPhase: string): void {
+  if (snap.hitFlash !== hudCache.hitFlash) {
+    hudCache.hitFlash = snap.hitFlash;
+    const hitEl = document.getElementById('hit-vignette');
+    if (hitEl) hitEl.style.opacity = String(snap.hitFlash);
+  }
+  if (snap.coinFlash !== hudCache.coinFlash) {
+    hudCache.coinFlash = snap.coinFlash;
+    const coinEl = document.getElementById('coin-vignette');
+    if (coinEl) coinEl.style.opacity = String(snap.coinFlash);
+  }
+
   const showHud = snap.phase !== 'title';
-  hudEl.classList.toggle('hidden', !showHud);
+  if (snap.phase !== prevPhase) {
+    document.getElementById('hud')!.classList.toggle('hidden', !showHud);
+  }
 
   if (showHud) {
-    document.getElementById('hud-score')!.textContent = snap.score.toLocaleString();
-    document.getElementById('hud-coins')!.textContent = `● ${snap.coinsCollected}`;
-    document.getElementById('hud-best')!.textContent = `BEST ${snap.bestScore.toLocaleString()}`;
-    document.getElementById('hud-speed')!.textContent = `${Math.round(snap.speed * 1.4)} km/h`;
+    if (snap.score !== hudCache.score) {
+      hudCache.score = snap.score;
+      document.getElementById('hud-score')!.textContent = snap.score.toLocaleString();
+    }
+    if (snap.coinsCollected !== hudCache.coins) {
+      hudCache.coins = snap.coinsCollected;
+      document.getElementById('hud-coins')!.textContent = `● ${snap.coinsCollected}`;
+    }
+    if (snap.bestScore !== hudCache.best) {
+      hudCache.best = snap.bestScore;
+      document.getElementById('hud-best')!.textContent = `BEST ${snap.bestScore.toLocaleString()}`;
+    }
+    const speedKmh = Math.round(snap.speed * 1.4);
+    if (speedKmh !== hudCache.speedKmh) {
+      hudCache.speedKmh = speedKmh;
+      document.getElementById('hud-speed')!.textContent = `${speedKmh} km/h`;
+    }
+    if (snap.combo !== hudCache.combo) {
+      hudCache.combo = snap.combo;
+      const comboEl = document.getElementById('hud-combo')!;
+      comboEl.classList.toggle('hidden', snap.combo < 2);
+      if (snap.combo >= 2) comboEl.textContent = `×${snap.combo} COMBO`;
+    }
+    if (snap.practiceMode !== hudCache.practice) {
+      hudCache.practice = snap.practiceMode;
+      document.getElementById('hud-practice')!.classList.toggle('hidden', !snap.practiceMode);
+    }
 
-    const comboEl = document.getElementById('hud-combo')!;
-    comboEl.classList.toggle('hidden', snap.combo < 2);
-    comboEl.textContent = `×${snap.combo} COMBO`;
-
-    document.getElementById('hud-practice')!.classList.toggle('hidden', !snap.practiceMode);
-
-    const heartsEl = document.getElementById('hud-hearts')!;
-    if (snap.practiceMode) {
-      heartsEl.innerHTML = '<span class="heart-full">∞</span>';
-    } else {
-      let html = '';
-      for (let i = 0; i < snap.maxHearts; i++) {
-        html += `<span class="${i < snap.hearts ? 'heart-full' : 'heart-empty'}">♥</span>`;
+    const heartsKey = snap.practiceMode ? 'inf' : `${snap.hearts}/${snap.maxHearts}`;
+    if (heartsKey !== hudCache.heartsKey) {
+      hudCache.heartsKey = heartsKey;
+      const heartsEl = document.getElementById('hud-hearts')!;
+      if (snap.practiceMode) {
+        heartsEl.innerHTML = '<span class="heart-full">∞</span>';
+      } else {
+        let html = '';
+        for (let i = 0; i < snap.maxHearts; i++) {
+          html += `<span class="${i < snap.hearts ? 'heart-full' : 'heart-empty'}">♥</span>`;
+        }
+        heartsEl.innerHTML = html;
       }
-      heartsEl.innerHTML = html;
     }
   }
 
   if (snap.phase === 'calibrating') {
-    const bar = document.getElementById('cal-progress-bar');
-    if (bar) bar.style.width = `${Math.round(snap.calProgress * 100)}%`;
+    const pct = Math.round(snap.calProgress * 100);
+    if (pct !== hudCache.calPct) {
+      hudCache.calPct = pct;
+      const bar = document.getElementById('cal-progress-bar');
+      if (bar) bar.style.width = `${pct}%`;
+    }
   }
 
-  if (snap.phase === 'countdown') {
+  if (snap.phase === 'countdown' && snap.countdownValue !== hudCache.countdown) {
+    hudCache.countdown = snap.countdownValue;
     document.getElementById('countdown-number')!.textContent = String(snap.countdownValue);
   }
 
-  if (snap.phase === 'gameover') {
+  if (snap.phase === 'gameover' && snap.phase !== prevPhase) {
     document.getElementById('go-score')!.textContent = snap.score.toLocaleString();
     document.getElementById('go-best')!.textContent = snap.bestScore.toLocaleString();
     document.getElementById('go-coins')!.textContent = `+${snap.coinsCollected}`;

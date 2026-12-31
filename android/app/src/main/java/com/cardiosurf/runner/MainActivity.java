@@ -31,6 +31,7 @@ public class MainActivity extends BridgeActivity {
 
     private volatile String castMode = "none";
     private volatile String castDisplayName = "";
+    private volatile boolean preferPresentation = true;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -144,7 +145,7 @@ public class MainActivity extends BridgeActivity {
         mainHandler.post(() -> {
             if (isFinishing() || isDestroyed()) return;
 
-            Display presentationDisplay = findPresentationDisplay();
+            Display presentationDisplay = preferPresentation ? findPresentationDisplay() : null;
             if (presentationDisplay != null) {
                 showPresentationOn(presentationDisplay);
                 updateCastStatus("presentation", safeDisplayName(presentationDisplay));
@@ -284,6 +285,14 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public String getCastStatus() {
             return buildCastStatusJson();
+        }
+
+        @JavascriptInterface
+        public void setPreferPresentation(boolean enabled) {
+            if (preferPresentation != enabled) {
+                preferPresentation = enabled;
+                refreshExternalDisplays();
+            }
         }
 
         @JavascriptInterface

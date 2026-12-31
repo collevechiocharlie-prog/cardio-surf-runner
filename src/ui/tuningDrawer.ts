@@ -1,4 +1,10 @@
-import { DEFAULT_TUNING, saveTuning, type ThemeMode, type TuningConfig } from '../config/defaults';
+import {
+  DEFAULT_TUNING,
+  saveTuning,
+  type SmartViewMode,
+  type ThemeMode,
+  type TuningConfig,
+} from '../config/defaults';
 
 interface SliderDef {
   key: keyof TuningConfig;
@@ -143,6 +149,42 @@ export class TuningDrawer {
     }
     themeBlock.append(themeLabel, seg);
     this.bodyEl.appendChild(themeBlock);
+
+    // Smart View TV Output Mode Toggle
+    const castBlock = document.createElement('div');
+    castBlock.className = 'tuning-row';
+    const castLabel = document.createElement('div');
+    castLabel.className = 'tuning-row-top';
+    castLabel.innerHTML = `<span>Smart View TV Mode</span><span>${
+      this.config.smartViewMode === 'clean_mirror' ? '60 FPS Clean Mirror' : 'Dual-Screen'
+    }</span>`;
+
+    const castSeg = document.createElement('div');
+    castSeg.className = 'theme-segmented';
+    const castModes: Array<{ id: SmartViewMode; label: string }> = [
+      { id: 'dual_screen', label: '📺 Dual-Screen' },
+      { id: 'clean_mirror', label: '⚡ Smooth Mirror' },
+    ];
+    for (const m of castModes) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `seg-btn ${this.config.smartViewMode === m.id ? 'active' : ''}`;
+      btn.textContent = m.label;
+      btn.addEventListener('click', () => {
+        if (this.config.smartViewMode === m.id) return;
+        this.config.smartViewMode = m.id;
+        saveTuning(this.config);
+        this.render();
+        this.onChange({ ...this.config });
+      });
+      castSeg.appendChild(btn);
+    }
+    const castHint = document.createElement('div');
+    castHint.className = 'tuning-hint';
+    castHint.textContent =
+      'Use Smooth Mirror if Smart View drops TV FPS — hides all controls during play so only the game shows on your TV.';
+    castBlock.append(castLabel, castSeg, castHint);
+    this.bodyEl.appendChild(castBlock);
 
     for (const def of SLIDERS) {
       const value = Number(this.config[def.key]);

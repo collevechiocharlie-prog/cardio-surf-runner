@@ -3,6 +3,7 @@ import type { CastMode, CastStatus, FrameSnapshot } from '../game/types';
 interface NativeCastBridgeApi {
   pushTvFrame(snapshotJson: string): void;
   getCastStatus(): string;
+  setPreferPresentation?(enabled: boolean): void;
   requestImmersiveMode?(): void;
 }
 
@@ -29,7 +30,6 @@ export class CastBridge {
       for (const fn of this.listeners) fn(next);
     };
 
-    // Query initial cast status from Android native bridge if running inside APK
     if (window.NativeCastBridge?.getCastStatus) {
       try {
         const parsed = JSON.parse(window.NativeCastBridge.getCastStatus()) as CastStatus;
@@ -48,6 +48,14 @@ export class CastBridge {
 
   getMode(): CastMode {
     return this.status.mode;
+  }
+
+  setPreferPresentation(enabled: boolean): void {
+    try {
+      window.NativeCastBridge?.setPreferPresentation?.(enabled);
+    } catch {
+      // Ignore outside native APK
+    }
   }
 
   onChange(listener: (status: CastStatus) => void): () => void {
