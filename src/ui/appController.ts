@@ -431,9 +431,9 @@ function bootstrapTabletController(): void {
     lastFrameMs = nowMs;
 
     if (cameraControlActive && cameraManager.isActive()) {
-      const landmarks = poseTracker.detect(videoEl, nowMs);
-      if (landmarks !== undefined) {
-        const res = gestureEngine.process(landmarks, nowMs);
+      const allPoses = poseTracker.detectAll(videoEl, nowMs);
+      if (allPoses !== undefined) {
+        const res = gestureEngine.processPoses(allPoses, nowMs);
         handlePoseEvents(res.telemetry, res.calProgress, res.lane, res.jumpTriggered, res.isDucking, nowMs);
         drawSkeletonOverlay(res.telemetry);
       }
@@ -568,9 +568,28 @@ function bootstrapTabletController(): void {
       skelCtx.fill();
     }
 
-    if (!telemetry.landmarks) return;
     const toX = (rawX: number) => (tuning.mirrorCamera ? 1 - rawX : rawX) * w;
     const toY = (rawY: number) => rawY * h;
+
+    // Draw ignored background people in subtle dim gray so you can see they are locked out
+    if (telemetry.ignoredPoses && telemetry.ignoredPoses.length > 0) {
+      skelCtx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+      skelCtx.lineWidth = 1.5;
+      for (const bgPose of telemetry.ignoredPoses) {
+        for (const [a, b] of SKELETON_EDGES) {
+          const pa = bgPose[a];
+          const pb = bgPose[b];
+          if (!pa || !pb) continue;
+          if ((pa.visibility ?? 1) < 0.4 || (pb.visibility ?? 1) < 0.4) continue;
+          skelCtx.beginPath();
+          skelCtx.moveTo(toX(pa.x), toY(pa.y));
+          skelCtx.lineTo(toX(pb.x), toY(pb.y));
+          skelCtx.stroke();
+        }
+      }
+    }
+
+    if (!telemetry.landmarks) return;
 
     skelCtx.strokeStyle = '#34d399';
     skelCtx.lineWidth = 2.5;

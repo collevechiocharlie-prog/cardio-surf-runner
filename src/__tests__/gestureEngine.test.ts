@@ -114,4 +114,31 @@ describe('GestureEngine', () => {
     const lost = engine.process(makeLandmarks(0.5, 0.4, 0.25, 0.1), 500);
     expect(lost.inFrame).toBe(false);
   });
+
+  it('locks onto the closest foreground player and ignores smaller background people on the couch', () => {
+    const engine = new GestureEngine({
+      ...DEFAULT_TUNING,
+      mirrorCamera: true,
+      smoothingAlpha: 0.85,
+      laneThreshold: 0.25,
+    });
+    engine.setBaseline({ centerX: 0.5, shoulderY: 0.4, torsoScale: 0.28 });
+
+    // Background person sitting on couch on the far right (small torso 0.13)
+    const couchPerson = makeLandmarks(0.2, 0.45, 0.13, 0.99);
+    // Active player standing in front, stepping left (large torso 0.28)
+    const foregroundPlayer = makeLandmarks(0.62, 0.4, 0.28, 0.88);
+
+    // Even if MediaPipe lists the couch person first with higher confidence,
+    // the foreground player must be selected and couchPerson placed in ignoredPoses
+    const res = engine.processPoses([couchPerson, foregroundPlayer], 300);
+    expect(res.inFrame).toBe(true);
+    expect(res.lane).toBe(-1); // foregroundPlayer mirrored X = 0.38 -> LEFT
+    expect(res.telemetry.ignoredPoses?.length).toBe(1);
+
+    // If foreground player steps out and ONLY couchPerson remains, must NOT hijack tracking!
+    const couchOnly = engine.processPoses([couchPerson], 400);
+    expect(couchOnly.inFrame).toBe(false);
+    expect(couchOnly.telemetry.landmarks).toBeNull();
+  });
 });

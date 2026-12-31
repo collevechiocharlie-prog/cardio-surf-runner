@@ -389,9 +389,11 @@ export class GameEngine {
   private computeSupportSurface(): { supportY: number; onTrain: boolean } {
     let supportY = 0;
     let onTrain = false;
-    const laneTol = GAME_CONSTANTS.LANE_WIDTH * 0.45;
+    const laneTol = GAME_CONSTANTS.LANE_WIDTH * 0.44;
+    const maxRampStepUp = 1.05;
 
     for (const obs of this.obstacles) {
+      if (obs.hit) continue;
       const laneCenterX = obs.lane * GAME_CONSTANTS.LANE_WIDTH;
       if (Math.abs(this.player.x - laneCenterX) > laneTol) continue;
 
@@ -403,7 +405,10 @@ export class GameEngine {
         if (0 <= frontZ + 0.35 && 0 >= backZ - 0.55) {
           const progress = Math.max(0, Math.min(1, (frontZ - 0) / obs.length));
           const rampY = progress * GAME_CONSTANTS.TRAIN_ROOF_Y;
-          if (rampY > supportY) {
+          // Only allow boarding/climbing the ramp if the deck is near or below the runner's feet.
+          // If the runner steps sideways into the tall back section of a ramp at ground level,
+          // do NOT teleport them up — let checkObstacleCollision register a side hit instead.
+          if (rampY <= this.player.y + maxRampStepUp && rampY > supportY) {
             supportY = rampY;
             onTrain = progress > 0.3;
           }
@@ -411,7 +416,7 @@ export class GameEngine {
       } else if (obs.kind === 'train') {
         if (0 <= frontZ + 0.45 && 0 >= backZ - 0.45) {
           // Player is high enough to ride smoothly on top of this train roof
-          if (this.player.y >= GAME_CONSTANTS.TRAIN_ROOF_Y - 0.9) {
+          if (this.player.y >= GAME_CONSTANTS.TRAIN_ROOF_Y - 0.85) {
             if (GAME_CONSTANTS.TRAIN_ROOF_Y > supportY) {
               supportY = GAME_CONSTANTS.TRAIN_ROOF_Y;
               onTrain = true;
@@ -425,8 +430,6 @@ export class GameEngine {
   }
 
   private checkObstacleCollision(obs: ObstacleEntity): void {
-    if (obs.kind === 'ramp') return; // Ramps are climbable, never harmful!
-
     const laneCenterX = obs.lane * GAME_CONSTANTS.LANE_WIDTH;
     const lateralDist = Math.abs(this.player.x - laneCenterX);
     if (lateralDist > GAME_CONSTANTS.LANE_WIDTH * 0.36) return;
@@ -438,13 +441,19 @@ export class GameEngine {
 
     if (obsFront < -playerHalfDepth || obsBack > playerHalfDepth) return;
 
-    if (obs.kind === 'low_barrier') {
+    if (obs.kind === 'ramp') {
+      const progress = Math.max(0, Math.min(1, (obsFront - 0) / obs.length));
+      const rampY = progress * GAME_CONSTANTS.TRAIN_ROOF_Y;
+      // Climbing cleanly from the front lip or landing on top of the ramp is safe;
+      // swapping late into the tall side wall of the ramp triggers a real collision!
+      if (rampY <= this.player.y + 1.05) return;
+    } else if (obs.kind === 'low_barrier') {
       if (this.player.y >= 0.85) return;
     } else if (obs.kind === 'overhead_sign') {
       if (this.player.isDucking || this.player.y >= 2.8) return;
     } else if (obs.kind === 'train') {
       // Safe if running or jumping on top of the train roof!
-      if (this.player.y >= GAME_CONSTANTS.TRAIN_ROOF_Y - 0.9) return;
+      if (this.player.y >= GAME_CONSTANTS.TRAIN_ROOF_Y - 0.85) return;
     }
 
     if (this.player.invulnMs > 0) return;

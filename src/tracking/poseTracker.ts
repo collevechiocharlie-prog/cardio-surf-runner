@@ -12,8 +12,6 @@ export class PoseTracker {
   private lastInferMs = 0;
   private hasFreshCallbackFrame = false;
   private attachedVideo: HTMLVideoElement | null = null;
-  // 12ms minimum guard lets every single 30fps or 60fps camera frame run immediately
-  // without skipping alternating 60Hz frames.
   private readonly minIntervalMs = 12;
 
   async init(): Promise<void> {
@@ -24,17 +22,23 @@ export class PoseTracker {
       const vision = await FilesetResolver.forVisionTasks('./mediapipe/wasm');
       const modelAssetPath = './mediapipe/pose_landmarker_lite.task';
 
+      // Track up to 4 people simultaneously so our foreground selector can actively
+      // ignore people sitting on a couch or walking in the background.
+      const baseConfig = {
+        runningMode: 'VIDEO' as const,
+        numPoses: 4,
+        minPoseDetectionConfidence: 0.42,
+        minPosePresenceConfidence: 0.42,
+        minTrackingConfidence: 0.42,
+      };
+
       try {
         this.landmarker = await PoseLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath,
             delegate: 'GPU',
           },
-          runningMode: 'VIDEO',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.42,
-          minPosePresenceConfidence: 0.42,
-          minTrackingConfidence: 0.42,
+          ...baseConfig,
         });
       } catch {
         this.landmarker = await PoseLandmarker.createFromOptions(vision, {
@@ -42,11 +46,7 @@ export class PoseTracker {
             modelAssetPath,
             delegate: 'CPU',
           },
-          runningMode: 'VIDEO',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.42,
-          minPosePresenceConfidence: 0.42,
-          minTrackingConfidence: 0.42,
+          ...baseConfig,
         });
       }
     })();
@@ -68,7 +68,11 @@ export class PoseTracker {
     }
   }
 
-  detect(video: HTMLVideoElement, nowMs: number): PoseLandmark2D[] | null | undefined {
+  /**
+   * Returns all detected poses in the frame (empty array if none),
+   * or undefined if no new video frame was ready.
+   */
+  detectAll(video: HTMLVideoElement, nowMs: number): PoseLandmark2D[][] | undefined {
     if (!this.landmarker) return undefined;
     if (video.readyState < 2 || video.videoWidth === 0) return undefined;
 
@@ -92,9 +96,9 @@ export class PoseTracker {
 
     const result = this.landmarker.detectForVideo(video, nowMs);
     if (!result.landmarks || result.landmarks.length === 0) {
-      return null;
+      return [];
     }
-    return result.landmarks[0] as PoseLandmark2D[];
+    return result.landmarks as PoseLandmark2D[][];
   }
 
   close(): void {

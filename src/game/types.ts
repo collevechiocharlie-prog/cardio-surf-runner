@@ -118,6 +118,7 @@ export interface PoseTelemetry {
   normDy: number;
   confidence: number;
   landmarks: PoseLandmark2D[] | null;
+  ignoredPoses?: PoseLandmark2D[][];
 }
 
 export type CastMode = 'none' | 'presentation' | 'mirror';
