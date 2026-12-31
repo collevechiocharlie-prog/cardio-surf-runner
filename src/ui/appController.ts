@@ -1,9 +1,11 @@
 import { CastBridge, isTvDisplayMode } from '../bridge/castBridge';
 import {
   GAME_CONSTANTS,
+  loadShopProfile,
   loadTuning,
   saveTuning,
   type Difficulty,
+  type ShopProfile,
   type TuningConfig,
 } from '../config/defaults';
 import { SoundEngine } from '../game/audio';
@@ -13,6 +15,7 @@ import type { CastStatus, FrameSnapshot, PoseTelemetry } from '../game/types';
 import { CameraManager } from '../tracking/camera';
 import { GestureEngine } from '../tracking/gestureEngine';
 import { PoseTracker } from '../tracking/poseTracker';
+import { ShopModal } from './shopModal';
 import { TuningDrawer } from './tuningDrawer';
 
 const SKELETON_EDGES: Array<[number, number]> = [
@@ -37,32 +40,44 @@ export function bootstrapApp(): void {
 /**
  * Clean TV Presentation receiver (?mode=tv).
  * Renders ONLY the 3D game world + clean minimal score/hearts HUD.
- * Zero controls, settings buttons, tuning drawers, or camera overlays exist here.
+ * Zero controls, settings buttons, shop modals, tuning drawers, or camera overlays exist here.
  */
 function bootstrapTvReceiver(): void {
   document.body.classList.add('tv-mode');
   const host = document.getElementById('game-canvas-host')!;
   const renderer = new Renderer3D(host);
 
-  let latestSnapshot: FrameSnapshot | null = null;
   let lastRenderedPhase = '';
+
+  const renderTvFrame = (snap: FrameSnapshot): void => {
+    document.body.classList.toggle('day-theme', snap.theme === 'day');
+    renderer.applySnapshot(snap);
+    updateSharedHudAndOverlays(snap, lastRenderedPhase);
+    lastRenderedPhase = snap.phase;
+  };
 
   const params = new URLSearchParams(window.location.search);
   const showcaseMode = params.get('showcase');
   if (showcaseMode) {
-    const isDuck = showcaseMode === 'duck';
-    latestSnapshot = {
+    const isDay = showcaseMode === 'day' || showcaseMode === 'ramp';
+    const isRamp = showcaseMode === 'ramp' || showcaseMode === 'day';
+    const demoSnap: FrameSnapshot = {
       phase: 'playing',
+      theme: isDay ? 'day' : 'night',
+      skinId: isDay ? 'solar_blaze' : 'cyber_cyan',
+      deathEffectId: 'neon_confetti',
+      hitEventSeq: 0,
       timeSec: 1.4,
       speed: 20,
       distance: 15,
-      score: 1240,
-      coinsCollected: 18,
+      score: 1840,
+      coinsCollected: 24,
+      totalCoins: 360,
       bestScore: 2500,
       hearts: 3,
       maxHearts: 3,
       practiceMode: false,
-      combo: 4,
+      combo: 5,
       hitFlash: 0,
       coinFlash: 0,
       camShake: 0,
@@ -70,50 +85,60 @@ function bootstrapTvReceiver(): void {
       countdownValue: 0,
       player: {
         x: 0,
-        y: 0,
+        y: isRamp ? 0 : 0,
         targetLane: 0,
         isJumping: false,
-        isDucking: isDuck,
+        isDucking: showcaseMode === 'duck',
+        onTrain: false,
         invuln: false,
         runCycle: 1.1,
         laneTilt: 0,
       },
-      obstacles: [
-        { id: 1, k: 2, l: -1, z: -13.5, len: 11.5, c: 0 },
-        { id: 2, k: 1, l: 0, z: -7.5, len: 1.4, c: 0 },
-        { id: 3, k: 0, l: 1, z: -7.5, len: 1.4, c: 0 },
-        { id: 4, k: 2, l: 1, z: -26, len: 11.5, c: 1 },
-      ],
-      coins: [
-        { id: 10, l: 0, z: -3.2, y: 1.0 },
-        { id: 11, l: 0, z: -5.2, y: 1.0 },
-        { id: 12, l: 1, z: -7.5, y: 2.3 },
-      ],
+      obstacles: isRamp
+        ? [
+            { id: 1, k: 3, l: 0, z: -7.5, len: GAME_CONSTANTS.RAMP_LENGTH, c: 0 },
+            { id: 2, k: 2, l: 0, z: -16.45, len: 11.5, c: 0 },
+            { id: 3, k: 2, l: -1, z: -14.5, len: 11.5, c: 1 },
+            { id: 4, k: 0, l: 1, z: -8.5, len: 1.4, c: 0 },
+            { id: 5, k: 1, l: 1, z: -22, len: 1.4, c: 0 },
+          ]
+        : [
+            { id: 1, k: 2, l: -1, z: -13.5, len: 11.5, c: 0 },
+            { id: 2, k: 1, l: 0, z: -7.5, len: 1.4, c: 0 },
+            { id: 3, k: 0, l: 1, z: -7.5, len: 1.4, c: 0 },
+            { id: 4, k: 2, l: 1, z: -26, len: 11.5, c: 1 },
+          ],
+      coins: isRamp
+        ? [
+            { id: 10, l: 0, z: -5.5, y: 1.7 },
+            { id: 11, l: 0, z: -7.5, y: 2.6 },
+            { id: 12, l: 0, z: -9.5, y: 3.7 },
+            { id: 13, l: 0, z: -12.5, y: GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95 },
+            { id: 14, l: 0, z: -15.0, y: GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95 },
+          ]
+        : [
+            { id: 10, l: 0, z: -3.2, y: 1.0 },
+            { id: 11, l: 0, z: -5.2, y: 1.0 },
+            { id: 12, l: 1, z: -7.5, y: 2.3 },
+          ],
     };
+    requestAnimationFrame(() => renderTvFrame(demoSnap));
   }
 
+  // Render immediately when native bridge delivers a frame (eliminates an extra rAF frame of latency)
   window.__onTvFrame = (snap: FrameSnapshot) => {
-    latestSnapshot = snap;
+    renderTvFrame(snap);
   };
-
-  const loop = (): void => {
-    if (latestSnapshot) {
-      renderer.applySnapshot(latestSnapshot);
-      updateSharedHudAndOverlays(latestSnapshot, lastRenderedPhase);
-      lastRenderedPhase = latestSnapshot.phase;
-    }
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
 }
 
 /**
  * Primary Tablet Controller (Samsung Galaxy Tab S10+ Landscape).
- * Runs front-camera MediaPipe tracking, authoritative 60 FPS game loop,
- * settings/tuning UI, and streams clean frames to TV Presentation when casting.
+ * Runs low-latency front-camera MediaPipe tracking, authoritative 60 FPS game loop,
+ * Shop, Settings/Tuning UI, and streams clean frames to TV Presentation when casting.
  */
 function bootstrapTabletController(): void {
   let tuning: TuningConfig = loadTuning();
+  let shopProfile: ShopProfile = loadShopProfile();
   const audio = new SoundEngine();
   const castBridge = new CastBridge();
   const cameraManager = new CameraManager();
@@ -127,9 +152,23 @@ function bootstrapTabletController(): void {
   const host = document.getElementById('game-canvas-host')!;
   const renderer = new Renderer3D(host);
 
+  const syncCoinBankBadges = (total: number): void => {
+    const t1 = document.getElementById('toolbar-bank-coins');
+    const t2 = document.getElementById('title-bank-coins');
+    if (t1) t1.textContent = `● ${total.toLocaleString()}`;
+    if (t2) t2.textContent = total.toLocaleString();
+  };
+
+  let shopModal: ShopModal | null = null;
+
   const engine = new GameEngine(tuning, audio, {
     onPhaseChange: () => {
       syncTabletChrome(castBridge.getStatus());
+    },
+    onCoinsBanked: (_added, newTotal) => {
+      shopProfile = engine.getShopProfile();
+      syncCoinBankBadges(newTotal);
+      shopModal?.sync(shopProfile);
     },
   });
 
@@ -150,13 +189,22 @@ function bootstrapTabletController(): void {
     engine.updateTuning(tuning);
     gestureEngine.updateTuning(tuning);
     videoEl.classList.toggle('mirrored', tuning.mirrorCamera);
+    document.body.classList.toggle('day-theme', tuning.theme === 'day');
     syncPracticeCheckbox();
     syncTabletChrome(castBridge.getStatus());
   };
 
   const tuningDrawer = new TuningDrawer(tuning, applyTuning);
+  shopModal = new ShopModal(shopProfile, (nextProfile) => {
+    shopProfile = nextProfile;
+    engine.updateShopProfile(shopProfile);
+    syncCoinBankBadges(shopProfile.totalCoins);
+  });
+
   videoEl.classList.toggle('mirrored', tuning.mirrorCamera);
+  document.body.classList.toggle('day-theme', tuning.theme === 'day');
   syncPracticeCheckbox();
+  syncCoinBankBadges(shopProfile.totalCoins);
 
   // Difficulty buttons on Title screen
   const diffBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.diff-btn'));
@@ -181,6 +229,18 @@ function bootstrapTabletController(): void {
     tuningDrawer.sync(tuning);
     engine.updateTuning(tuning);
   });
+
+  // Shop open buttons
+  const openShop = (): void => {
+    if (engine.getPhase() === 'playing') engine.pause('paused');
+    engine.bankRunCoins();
+    shopProfile = engine.getShopProfile();
+    shopModal?.sync(shopProfile);
+    shopModal?.open();
+  };
+  document.getElementById('btn-shop-bar')?.addEventListener('click', openShop);
+  document.getElementById('btn-open-shop-title')?.addEventListener('click', openShop);
+  document.getElementById('btn-open-shop-go')?.addEventListener('click', openShop);
 
   // Start Camera Run
   const startCameraRun = async (recalibrateOnly = false): Promise<void> => {
@@ -225,19 +285,12 @@ function bootstrapTabletController(): void {
     syncTabletChrome(castBridge.getStatus());
   });
 
-  document.getElementById('btn-cal-cancel')?.addEventListener('click', () => {
-    engine.returnToTitle();
-  });
-
+  document.getElementById('btn-cal-cancel')?.addEventListener('click', () => engine.returnToTitle());
   document.getElementById('btn-pause')?.addEventListener('click', () => {
     if (engine.getPhase() === 'playing') engine.pause('paused');
     else if (engine.getPhase() === 'paused') engine.resume();
   });
-
-  document.getElementById('btn-recalibrate')?.addEventListener('click', () => {
-    void startCameraRun(true);
-  });
-
+  document.getElementById('btn-recalibrate')?.addEventListener('click', () => void startCameraRun(true));
   document.getElementById('btn-tuning')?.addEventListener('click', () => {
     if (engine.getPhase() === 'playing') engine.pause('paused');
     tuningDrawer.open();
@@ -261,7 +314,7 @@ function bootstrapTabletController(): void {
   document.getElementById('btn-go-recal')?.addEventListener('click', () => void startCameraRun(true));
   document.getElementById('btn-go-title')?.addEventListener('click', () => engine.returnToTitle());
 
-  // Keyboard fallback controls (great for desktop testing & Bluetooth keyboard)
+  // Keyboard fallback controls
   window.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
       engine.shiftLane(-1);
@@ -274,8 +327,13 @@ function bootstrapTabletController(): void {
       e.preventDefault();
       engine.triggerTimedDuck();
     } else if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
-      if (engine.getPhase() === 'playing') engine.pause('paused');
-      else if (engine.getPhase() === 'paused') engine.resume();
+      if (shopModal?.isOpen()) {
+        shopModal.close();
+      } else if (engine.getPhase() === 'playing') {
+        engine.pause('paused');
+      } else if (engine.getPhase() === 'paused') {
+        engine.resume();
+      }
     }
   });
 
@@ -301,7 +359,7 @@ function bootstrapTabletController(): void {
     'touchend',
     (e) => {
       if (e.changedTouches.length !== 1) return;
-      if ((e.target as HTMLElement)?.closest('button, input, aside')) return;
+      if ((e.target as HTMLElement)?.closest('button, input, aside, #shop-modal')) return;
       const dx = e.changedTouches[0].clientX - touchStartX;
       const dy = e.changedTouches[0].clientY - touchStartY;
       const absX = Math.abs(dx);
@@ -319,7 +377,6 @@ function bootstrapTabletController(): void {
     { passive: true }
   );
 
-  // React to Smart View / Presentation display connect & disconnect
   const syncTabletChrome = (castStatus: CastStatus): void => {
     const phase = engine.getPhase();
     const isActiveRun = phase === 'playing' || phase === 'countdown';
@@ -338,29 +395,27 @@ function bootstrapTabletController(): void {
       castBadge.classList.add('hidden');
     }
 
-    // Toolbar buttons
     const showInRunBtns = phase === 'playing' || phase === 'paused' || phase === 'out_of_frame';
     document.getElementById('btn-pause')?.classList.toggle('hidden', !showInRunBtns);
     document
       .getElementById('btn-recalibrate')
       ?.classList.toggle('hidden', !cameraControlActive || phase === 'title');
+    document.getElementById('btn-shop-bar')?.classList.toggle('hidden', isActiveRun || phase === 'calibrating');
 
-    // Camera PiP visibility (always shown on tablet when camera active & enabled, or in Casting Deck)
     const showPip = cameraControlActive && (tuning.showCameraPip || isPresentation || phase === 'calibrating');
     cameraPip.classList.toggle('hidden', !showPip);
 
-    // Casting Control Deck on Tablet when TV Presentation renders the 3D world
     const useDeck = isPresentation && !tuning.show3dOnTabletWhileCasting && phase !== 'title';
     document.getElementById('casting-deck')?.classList.toggle('hidden', !useDeck);
     document.body.classList.toggle('casting-deck-active', useDeck);
     renderer.setPaused(useDeck);
 
-    // Mirror-mode fallback: auto-hide all tablet buttons & camera PiP while actively playing
     const hideForMirror =
       isMirror &&
       tuning.autoHideControlsOnMirror &&
       (isActiveRun || phase === 'calibrating') &&
       !tuningDrawer.isOpen() &&
+      !(shopModal?.isOpen() ?? false) &&
       performance.now() > mirrorRevealUntilMs;
     document.body.classList.toggle('mirror-clean-active', hideForMirror);
   };
@@ -375,7 +430,6 @@ function bootstrapTabletController(): void {
     const dtSec = Math.max(0.001, (nowMs - lastFrameMs) / 1000);
     lastFrameMs = nowMs;
 
-    // 1. Decoupled camera pose inference (~28 FPS inside poseTracker)
     if (cameraControlActive && cameraManager.isActive()) {
       const landmarks = poseTracker.detect(videoEl, nowMs);
       if (landmarks !== undefined) {
@@ -385,22 +439,16 @@ function bootstrapTabletController(): void {
       }
     }
 
-    // 2. Step authoritative 60 FPS game simulation
     engine.step(dtSec);
     const snap = engine.getSnapshot();
 
-    // 3. Render 3D on tablet (unless paused in GPU-saving Casting Control Deck mode)
     renderer.applySnapshot(snap);
-
-    // 4. Stream clean state snapshot to Smart View TV Presentation if connected
     castBridge.pushTvFrame(snap);
 
-    // 5. Update tablet HUD & Casting Deck stats
     updateSharedHudAndOverlays(snap, lastRenderedPhase);
     updateCastingDeckStats(snap);
     lastRenderedPhase = snap.phase;
 
-    // Re-evaluate mirror-mode reveal timeout
     if (castBridge.getMode() === 'mirror' && mirrorRevealUntilMs > 0 && nowMs > mirrorRevealUntilMs) {
       mirrorRevealUntilMs = 0;
       syncTabletChrome(castBridge.getStatus());
@@ -420,7 +468,6 @@ function bootstrapTabletController(): void {
   ): void {
     const phase = engine.getPhase();
 
-    // Calibration progress
     if (phase === 'calibrating') {
       engine.setCalibrationProgress(calProgress);
       const inst = document.getElementById('cal-instruction');
@@ -436,7 +483,6 @@ function bootstrapTabletController(): void {
       return;
     }
 
-    // Auto-pause if player leaves camera frame during active run
     if (phase === 'playing') {
       if (!telemetry.inFrame) {
         if (gestureEngine.getMsSinceLastSeen(nowMs) >= GAME_CONSTANTS.OUT_OF_FRAME_PAUSE_MS) {
@@ -463,7 +509,6 @@ function bootstrapTabletController(): void {
     }
     skelCtx.clearRect(0, 0, w, h);
 
-    // Update live pose status pill
     posePill.className = 'pose-pill';
     let label = 'NO POSE';
     if (!telemetry.inFrame) {
@@ -488,7 +533,6 @@ function bootstrapTabletController(): void {
 
     const baseline = gestureEngine.getBaseline();
     if (baseline) {
-      // Draw lane threshold vertical guides
       const dxPx = tuning.laneThreshold * baseline.torsoScale * w;
       const cxPx = baseline.centerX * w;
       const syPx = baseline.shoulderY * h;
@@ -505,7 +549,6 @@ function bootstrapTabletController(): void {
       skelCtx.lineTo(cxPx + dxPx, h);
       skelCtx.stroke();
 
-      // Jump & Duck horizontal lines
       skelCtx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
       skelCtx.beginPath();
       skelCtx.moveTo(0, jumpY);
@@ -554,13 +597,11 @@ function bootstrapTabletController(): void {
 }
 
 function updateSharedHudAndOverlays(snap: FrameSnapshot, prevPhase: string): void {
-  // Vignettes
   const hitEl = document.getElementById('hit-vignette');
   if (hitEl) hitEl.style.opacity = String(snap.hitFlash);
   const coinEl = document.getElementById('coin-vignette');
   if (coinEl) coinEl.style.opacity = String(snap.coinFlash);
 
-  // HUD visibility & live values
   const hudEl = document.getElementById('hud')!;
   const showHud = snap.phase !== 'title';
   hudEl.classList.toggle('hidden', !showHud);
@@ -589,26 +630,23 @@ function updateSharedHudAndOverlays(snap: FrameSnapshot, prevPhase: string): voi
     }
   }
 
-  // Calibration progress bar
   if (snap.phase === 'calibrating') {
     const bar = document.getElementById('cal-progress-bar');
     if (bar) bar.style.width = `${Math.round(snap.calProgress * 100)}%`;
   }
 
-  // Countdown number
   if (snap.phase === 'countdown') {
     document.getElementById('countdown-number')!.textContent = String(snap.countdownValue);
   }
 
-  // Game Over stats
   if (snap.phase === 'gameover') {
     document.getElementById('go-score')!.textContent = snap.score.toLocaleString();
     document.getElementById('go-best')!.textContent = snap.bestScore.toLocaleString();
-    document.getElementById('go-coins')!.textContent = String(snap.coinsCollected);
-    document.getElementById('go-dist')!.textContent = `${Math.floor(snap.distance)} m`;
+    document.getElementById('go-coins')!.textContent = `+${snap.coinsCollected}`;
+    const totalEl = document.getElementById('go-total-coins');
+    if (totalEl) totalEl.textContent = `● ${snap.totalCoins.toLocaleString()}`;
   }
 
-  // Toggle overlays only when phase changes
   if (snap.phase !== prevPhase) {
     document.getElementById('overlay-title')!.classList.toggle('hidden', snap.phase !== 'title');
     document

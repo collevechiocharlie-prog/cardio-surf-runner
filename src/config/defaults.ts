@@ -1,4 +1,7 @@
 export type Difficulty = 'chill' | 'normal' | 'intense';
+export type ThemeMode = 'night' | 'day';
+export type SkinId = 'cyber_cyan' | 'solar_blaze' | 'midnight_stealth' | 'mint_pulse' | 'gold_champion';
+export type DeathEffectId = 'classic_sparks' | 'neon_confetti' | 'electric_shock' | 'gold_burst';
 
 export interface TuningConfig {
   laneThreshold: number;
@@ -15,15 +18,159 @@ export interface TuningConfig {
   show3dOnTabletWhileCasting: boolean;
   practiceMode: boolean;
   difficulty: Difficulty;
+  theme: ThemeMode;
 }
 
+export interface SkinDefinition {
+  id: SkinId;
+  name: string;
+  price: number;
+  previewHex: string;
+  jacket: number;
+  jacketTrim: number;
+  stripe: number;
+  joggers: number;
+  cap: number;
+  shoeUpper: number;
+  pack: number;
+  packAccent: number;
+}
+
+export interface DeathEffectDefinition {
+  id: DeathEffectId;
+  name: string;
+  price: number;
+  previewHex: string;
+  colors: number[];
+}
+
+export const SKINS: SkinDefinition[] = [
+  {
+    id: 'cyber_cyan',
+    name: 'Cyber Cyan',
+    price: 0,
+    previewHex: '#0891b2',
+    jacket: 0x0891b2,
+    jacketTrim: 0x0f172a,
+    stripe: 0x38bdf8,
+    joggers: 0x1e293b,
+    cap: 0xe11d48,
+    shoeUpper: 0xf43f5e,
+    pack: 0x334155,
+    packAccent: 0xf97316,
+  },
+  {
+    id: 'solar_blaze',
+    name: 'Solar Blaze',
+    price: 150,
+    previewHex: '#f97316',
+    jacket: 0xea580c,
+    jacketTrim: 0x1c1917,
+    stripe: 0xfde047,
+    joggers: 0x292524,
+    cap: 0x18181b,
+    shoeUpper: 0xf59e0b,
+    pack: 0x1c1917,
+    packAccent: 0xfacc15,
+  },
+  {
+    id: 'midnight_stealth',
+    name: 'Midnight Stealth',
+    price: 300,
+    previewHex: '#7c3aed',
+    jacket: 0x1e1b4b,
+    jacketTrim: 0x09090b,
+    stripe: 0xc084fc,
+    joggers: 0x09090b,
+    cap: 0x6d28d9,
+    shoeUpper: 0xa855f7,
+    pack: 0x18181b,
+    packAccent: 0xe879f9,
+  },
+  {
+    id: 'mint_pulse',
+    name: 'Mint Pulse',
+    price: 450,
+    previewHex: '#10b981',
+    jacket: 0xf1f5f9,
+    jacketTrim: 0x0f766e,
+    stripe: 0x34d399,
+    joggers: 0x1e293b,
+    cap: 0x059669,
+    shoeUpper: 0x10b981,
+    pack: 0x0f172a,
+    packAccent: 0x2dd4bf,
+  },
+  {
+    id: 'gold_champion',
+    name: 'Gold Champion',
+    price: 750,
+    previewHex: '#eab308',
+    jacket: 0xd97706,
+    jacketTrim: 0x172554,
+    stripe: 0xfef08a,
+    joggers: 0x172554,
+    cap: 0xfacc15,
+    shoeUpper: 0xfbbf24,
+    pack: 0x1e3a8a,
+    packAccent: 0xfef08a,
+  },
+];
+
+export const DEATH_EFFECTS: DeathEffectDefinition[] = [
+  {
+    id: 'classic_sparks',
+    name: 'Crimson Sparks',
+    price: 0,
+    previewHex: '#fb7185',
+    colors: [0xf43f5e, 0xfb923c, 0xfef08a],
+  },
+  {
+    id: 'neon_confetti',
+    name: 'Neon Confetti',
+    price: 200,
+    previewHex: '#f472b6',
+    colors: [0x22d3ee, 0xf472b6, 0xfacc15, 0x34d399],
+  },
+  {
+    id: 'electric_shock',
+    name: 'Electric Surge',
+    price: 350,
+    previewHex: '#38bdf8',
+    colors: [0x38bdf8, 0xe0f2fe, 0x818cf8],
+  },
+  {
+    id: 'gold_burst',
+    name: 'Gold Jackpot',
+    price: 500,
+    previewHex: '#facc15',
+    colors: [0xfacc15, 0xfef08a, 0xf59e0b, 0xffffff],
+  },
+];
+
+export interface ShopProfile {
+  totalCoins: number;
+  ownedSkins: SkinId[];
+  ownedEffects: DeathEffectId[];
+  equippedSkin: SkinId;
+  equippedEffect: DeathEffectId;
+}
+
+export const DEFAULT_SHOP_PROFILE: ShopProfile = {
+  totalCoins: 0,
+  ownedSkins: ['cyber_cyan'],
+  ownedEffects: ['classic_sparks'],
+  equippedSkin: 'cyber_cyan',
+  equippedEffect: 'classic_sparks',
+};
+
 export const DEFAULT_TUNING: TuningConfig = {
-  laneThreshold: 0.28,
-  laneHysteresis: 0.06,
-  jumpThreshold: 0.16,
-  jumpCooldownMs: 520,
-  duckThreshold: 0.20,
-  smoothingAlpha: 0.38,
+  laneThreshold: 0.25,
+  laneHysteresis: 0.05,
+  jumpThreshold: 0.14,
+  jumpCooldownMs: 460,
+  duckThreshold: 0.18,
+  smoothingAlpha: 0.56,
   mirrorCamera: true,
   showCameraPip: true,
   showSkeleton: true,
@@ -32,13 +179,16 @@ export const DEFAULT_TUNING: TuningConfig = {
   show3dOnTabletWhileCasting: false,
   practiceMode: false,
   difficulty: 'normal',
+  theme: 'night',
 };
 
 export const GAME_CONSTANTS = {
   LANE_WIDTH: 2.8,
   PLAYER_Z: 0,
+  TRAIN_ROOF_Y: 3.38,
+  RAMP_LENGTH: 6.4,
   GRAVITY: 38,
-  JUMP_VELOCITY: 14.5,
+  JUMP_VELOCITY: 14.8,
   DUCK_DURATION_MS: 650,
   INVULN_DURATION_MS: 1600,
   MAX_HEARTS: 3,
@@ -58,12 +208,13 @@ export const DIFFICULTY_PRESETS: Record<
   intense: { startSpeed: 24, maxSpeed: 44, rampPerSec: 0.28, minWaveGap: 18 },
 };
 
-const TUNING_KEY = 'cardio_surf_tuning_v1';
+const TUNING_KEY = 'cardio_surf_tuning_v2';
 const BEST_SCORE_KEY = 'cardio_surf_best_score_v1';
+const SHOP_PROFILE_KEY = 'cardio_surf_shop_v1';
 
 export function loadTuning(): TuningConfig {
   try {
-    const raw = localStorage.getItem(TUNING_KEY);
+    const raw = localStorage.getItem(TUNING_KEY) ?? localStorage.getItem('cardio_surf_tuning_v1');
     if (!raw) return { ...DEFAULT_TUNING };
     const parsed = JSON.parse(raw) as Partial<TuningConfig>;
     return { ...DEFAULT_TUNING, ...parsed };
@@ -76,7 +227,7 @@ export function saveTuning(config: TuningConfig): void {
   try {
     localStorage.setItem(TUNING_KEY, JSON.stringify(config));
   } catch {
-    // Ignore storage quota errors in restricted environments
+    // Ignore storage quota errors
   }
 }
 
@@ -95,4 +246,43 @@ export function saveBestScore(score: number): void {
   } catch {
     // Ignore
   }
+}
+
+export function loadShopProfile(): ShopProfile {
+  try {
+    const raw = localStorage.getItem(SHOP_PROFILE_KEY);
+    if (!raw) return { ...DEFAULT_SHOP_PROFILE };
+    const parsed = JSON.parse(raw) as Partial<ShopProfile>;
+    const ownedSkins = Array.isArray(parsed.ownedSkins) && parsed.ownedSkins.length > 0
+      ? parsed.ownedSkins
+      : ['cyber_cyan'];
+    const ownedEffects = Array.isArray(parsed.ownedEffects) && parsed.ownedEffects.length > 0
+      ? parsed.ownedEffects
+      : ['classic_sparks'];
+    return {
+      totalCoins: Math.max(0, Math.floor(Number(parsed.totalCoins ?? 0)) || 0),
+      ownedSkins: ownedSkins as SkinId[],
+      ownedEffects: ownedEffects as DeathEffectId[],
+      equippedSkin: (parsed.equippedSkin as SkinId) || 'cyber_cyan',
+      equippedEffect: (parsed.equippedEffect as DeathEffectId) || 'classic_sparks',
+    };
+  } catch {
+    return { ...DEFAULT_SHOP_PROFILE };
+  }
+}
+
+export function saveShopProfile(profile: ShopProfile): void {
+  try {
+    localStorage.setItem(SHOP_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore
+  }
+}
+
+export function getSkinById(id: SkinId): SkinDefinition {
+  return SKINS.find((s) => s.id === id) ?? SKINS[0];
+}
+
+export function getEffectById(id: DeathEffectId): DeathEffectDefinition {
+  return DEATH_EFFECTS.find((e) => e.id === id) ?? DEATH_EFFECTS[0];
 }

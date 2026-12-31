@@ -10,13 +10,15 @@ export class CameraManager {
       throw new Error('Camera API unavailable in this browser/WebView.');
     }
 
+    // 320x240 matches MediaPipe's internal 256x256 input closely, cutting GPU frame-upload
+    // time by >2x while requesting up to 60fps from the Galaxy Tab S10+ front camera.
     const constraints: MediaStreamConstraints = {
       audio: false,
       video: {
         facingMode: { ideal: 'user' },
-        width: { ideal: 480, max: 640 },
-        height: { ideal: 360, max: 480 },
-        frameRate: { ideal: 30, max: 30 },
+        width: { ideal: 320, max: 480 },
+        height: { ideal: 240, max: 360 },
+        frameRate: { ideal: 60, min: 30 },
       },
     };
 

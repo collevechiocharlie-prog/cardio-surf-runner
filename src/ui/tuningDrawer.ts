@@ -1,4 +1,4 @@
-import { DEFAULT_TUNING, saveTuning, type TuningConfig } from '../config/defaults';
+import { DEFAULT_TUNING, saveTuning, type ThemeMode, type TuningConfig } from '../config/defaults';
 
 interface SliderDef {
   key: keyof TuningConfig;
@@ -19,9 +19,9 @@ const SLIDERS: SliderDef[] = [
   {
     key: 'laneThreshold',
     label: 'Side-Step Distance',
-    hint: 'Lower = easier lane switch, higher = wider step needed',
+    hint: 'Lower = faster lane switch, higher = wider step needed',
     min: 0.14,
-    max: 0.55,
+    max: 0.52,
     step: 0.02,
     format: (v) => `${Math.round(v * 100)}% torso`,
   },
@@ -30,7 +30,7 @@ const SLIDERS: SliderDef[] = [
     label: 'Jump Sensitivity',
     hint: 'Lower = smaller hop triggers jump',
     min: 0.08,
-    max: 0.34,
+    max: 0.32,
     step: 0.01,
     format: (v) => `${Math.round(v * 100)}% torso`,
   },
@@ -39,7 +39,7 @@ const SLIDERS: SliderDef[] = [
     label: 'Squat / Duck Depth',
     hint: 'Lower = shallow squat ducks, higher = deeper squat',
     min: 0.10,
-    max: 0.42,
+    max: 0.40,
     step: 0.02,
     format: (v) => `${Math.round(v * 100)}% torso`,
   },
@@ -48,16 +48,16 @@ const SLIDERS: SliderDef[] = [
     label: 'Jump Cooldown',
     hint: 'Prevents landing bounce from triggering a second jump',
     min: 250,
-    max: 900,
+    max: 850,
     step: 25,
     format: (v) => `${Math.round(v)} ms`,
   },
   {
     key: 'smoothingAlpha',
-    label: 'Motion Snappiness',
-    hint: 'Higher = faster response, lower = smoother filtering',
-    min: 0.18,
-    max: 0.72,
+    label: 'Response Speed (Base)',
+    hint: 'Higher = lowest lag, lower = extra smoothing while still',
+    min: 0.25,
+    max: 0.88,
     step: 0.02,
     format: (v) => `${Math.round(v * 100)}%`,
   },
@@ -117,6 +117,32 @@ export class TuningDrawer {
 
   private render(): void {
     this.bodyEl.innerHTML = '';
+
+    // Day / Night Theme Toggle at top of Settings
+    const themeBlock = document.createElement('div');
+    themeBlock.className = 'tuning-row';
+    const themeLabel = document.createElement('div');
+    themeLabel.className = 'tuning-row-top';
+    themeLabel.innerHTML = `<span>World Theme</span><span>${this.config.theme === 'day' ? 'Day (Light)' : 'Night (Neon)'}</span>`;
+
+    const seg = document.createElement('div');
+    seg.className = 'theme-segmented';
+    for (const mode of ['night', 'day'] as ThemeMode[]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `seg-btn ${this.config.theme === mode ? 'active' : ''}`;
+      btn.textContent = mode === 'night' ? '🌙 Night' : '☀️ Day (Light)';
+      btn.addEventListener('click', () => {
+        if (this.config.theme === mode) return;
+        this.config.theme = mode;
+        saveTuning(this.config);
+        this.render();
+        this.onChange({ ...this.config });
+      });
+      seg.appendChild(btn);
+    }
+    themeBlock.append(themeLabel, seg);
+    this.bodyEl.appendChild(themeBlock);
 
     for (const def of SLIDERS) {
       const value = Number(this.config[def.key]);

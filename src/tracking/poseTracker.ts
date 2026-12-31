@@ -1,12 +1,20 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { PoseLandmark2D } from '../game/types';
 
+type VideoWithFrameCallback = HTMLVideoElement & {
+  requestVideoFrameCallback?: (cb: () => void) => number;
+};
+
 export class PoseTracker {
   private landmarker: PoseLandmarker | null = null;
   private initPromise: Promise<void> | null = null;
   private lastVideoTime = -1;
   private lastInferMs = 0;
-  private readonly minIntervalMs = 36; // ~28 FPS inference cap so GPU stays free for 60 FPS 3D
+  private hasFreshCallbackFrame = false;
+  private attachedVideo: HTMLVideoElement | null = null;
+  // 12ms minimum guard lets every single 30fps or 60fps camera frame run immediately
+  // without skipping alternating 60Hz frames.
+  private readonly minIntervalMs = 12;
 
   async init(): Promise<void> {
     if (this.landmarker) return;
@@ -24,12 +32,11 @@ export class PoseTracker {
           },
           runningMode: 'VIDEO',
           numPoses: 1,
-          minPoseDetectionConfidence: 0.45,
-          minPosePresenceConfidence: 0.45,
-          minTrackingConfidence: 0.45,
+          minPoseDetectionConfidence: 0.42,
+          minPosePresenceConfidence: 0.42,
+          minTrackingConfidence: 0.42,
         });
       } catch {
-        // Fallback to CPU delegate if WebView GPU delegate is unavailable
         this.landmarker = await PoseLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath,
@@ -37,9 +44,9 @@ export class PoseTracker {
           },
           runningMode: 'VIDEO',
           numPoses: 1,
-          minPoseDetectionConfidence: 0.45,
-          minPosePresenceConfidence: 0.45,
-          minTrackingConfidence: 0.45,
+          minPoseDetectionConfidence: 0.42,
+          minPosePresenceConfidence: 0.42,
+          minTrackingConfidence: 0.42,
         });
       }
     })();
@@ -47,11 +54,38 @@ export class PoseTracker {
     return this.initPromise;
   }
 
+  private ensureVideoFrameHook(video: HTMLVideoElement): void {
+    if (this.attachedVideo === video) return;
+    this.attachedVideo = video;
+    const v = video as VideoWithFrameCallback;
+    if (typeof v.requestVideoFrameCallback === 'function') {
+      const onFrame = () => {
+        if (this.attachedVideo !== video) return;
+        this.hasFreshCallbackFrame = true;
+        v.requestVideoFrameCallback?.(onFrame);
+      };
+      v.requestVideoFrameCallback(onFrame);
+    }
+  }
+
   detect(video: HTMLVideoElement, nowMs: number): PoseLandmark2D[] | null | undefined {
     if (!this.landmarker) return undefined;
     if (video.readyState < 2 || video.videoWidth === 0) return undefined;
+
+    this.ensureVideoFrameHook(video);
+
     if (nowMs - this.lastInferMs < this.minIntervalMs) return undefined;
-    if (video.currentTime === this.lastVideoTime) return undefined;
+
+    const v = video as VideoWithFrameCallback;
+    const usesCallback = typeof v.requestVideoFrameCallback === 'function';
+    if (usesCallback) {
+      if (!this.hasFreshCallbackFrame && video.currentTime === this.lastVideoTime) {
+        return undefined;
+      }
+      this.hasFreshCallbackFrame = false;
+    } else if (video.currentTime === this.lastVideoTime) {
+      return undefined;
+    }
 
     this.lastInferMs = nowMs;
     this.lastVideoTime = video.currentTime;
@@ -67,5 +101,7 @@ export class PoseTracker {
     this.landmarker?.close();
     this.landmarker = null;
     this.initPromise = null;
+    this.attachedVideo = null;
+    this.hasFreshCallbackFrame = false;
   }
 }

@@ -2,7 +2,10 @@ import {
   DIFFICULTY_PRESETS,
   GAME_CONSTANTS,
   loadBestScore,
+  loadShopProfile,
   saveBestScore,
+  saveShopProfile,
+  type ShopProfile,
   type TuningConfig,
 } from '../config/defaults';
 import { SoundEngine } from './audio';
@@ -17,18 +20,21 @@ import type {
   PlayerState,
 } from './types';
 
-const KIND_CODE: Record<ObstacleKind, 0 | 1 | 2> = {
+const KIND_CODE: Record<ObstacleKind, 0 | 1 | 2 | 3> = {
   low_barrier: 0,
   overhead_sign: 1,
   train: 2,
+  ramp: 3,
 };
 
 export interface GameEvents {
   onPhaseChange?: (phase: GamePhase) => void;
+  onCoinsBanked?: (added: number, newTotal: number) => void;
 }
 
 export class GameEngine {
   private tuning: TuningConfig;
+  private shopProfile: ShopProfile;
   private readonly audio: SoundEngine;
   private readonly spawner = new WaveSpawner();
   private readonly events: GameEvents;
@@ -39,6 +45,7 @@ export class GameEngine {
   private distance = 0;
   private score = 0;
   private coinsCollected = 0;
+  private coinsBankedThisRun = 0;
   private bestScore = loadBestScore();
   private hearts: number = GAME_CONSTANTS.MAX_HEARTS;
   private combo = 0;
@@ -46,6 +53,7 @@ export class GameEngine {
   private hitFlash = 0;
   private coinFlash = 0;
   private camShake = 0;
+  private hitEventSeq = 0;
   private calProgress = 0;
   private countdownMs = 0;
   private lastCountdownBeep = 4;
@@ -58,6 +66,7 @@ export class GameEngine {
 
   constructor(tuning: TuningConfig, audio: SoundEngine, events: GameEvents = {}) {
     this.tuning = tuning;
+    this.shopProfile = loadShopProfile();
     this.audio = audio;
     this.events = events;
     this.audio.setEnabled(tuning.soundEnabled);
@@ -77,12 +86,21 @@ export class GameEngine {
       invulnMs: 0,
       runCycle: 0,
       laneTilt: 0,
+      onTrain: false,
     };
   }
 
   updateTuning(tuning: TuningConfig): void {
     this.tuning = tuning;
     this.audio.setEnabled(tuning.soundEnabled);
+  }
+
+  updateShopProfile(profile: ShopProfile): void {
+    this.shopProfile = { ...profile };
+  }
+
+  getShopProfile(): ShopProfile {
+    return this.shopProfile;
   }
 
   getPhase(): GamePhase {
@@ -100,12 +118,14 @@ export class GameEngine {
   }
 
   startCalibration(): void {
+    this.bankRunCoins();
     this.resetRunState();
     this.calProgress = 0;
     this.setPhase('calibrating');
   }
 
   startCountdown(): void {
+    this.bankRunCoins();
     this.resetRunState();
     this.countdownMs = 3000;
     this.lastCountdownBeep = 4;
@@ -113,6 +133,7 @@ export class GameEngine {
   }
 
   startImmediately(): void {
+    this.bankRunCoins();
     this.resetRunState();
     this.setPhase('playing');
   }
@@ -130,8 +151,24 @@ export class GameEngine {
   }
 
   returnToTitle(): void {
+    this.bankRunCoins();
     this.resetRunState();
     this.setPhase('title');
+  }
+
+  bankRunCoins(): number {
+    const unbanked = this.coinsCollected - this.coinsBankedThisRun;
+    if (unbanked > 0) {
+      this.coinsBankedThisRun = this.coinsCollected;
+      this.shopProfile = {
+        ...this.shopProfile,
+        totalCoins: this.shopProfile.totalCoins + unbanked,
+      };
+      saveShopProfile(this.shopProfile);
+      this.events.onCoinsBanked?.(unbanked, this.shopProfile.totalCoins);
+      return unbanked;
+    }
+    return 0;
   }
 
   private resetRunState(): void {
@@ -140,6 +177,7 @@ export class GameEngine {
     this.distance = 0;
     this.score = 0;
     this.coinsCollected = 0;
+    this.coinsBankedThisRun = 0;
     this.hearts = GAME_CONSTANTS.MAX_HEARTS;
     this.combo = 0;
     this.comboTimerMs = 0;
@@ -150,7 +188,7 @@ export class GameEngine {
     this.coins = [];
     this.spawner.reset();
     this.player = this.createInitialPlayer();
-    this.distanceUntilNextWave = 26;
+    this.distanceUntilNextWave = 24;
   }
 
   // --- Player Control Inputs (Camera Pose, Keyboard, Touch) ---
@@ -189,8 +227,7 @@ export class GameEngine {
     this.player.isDucking = true;
     this.player.duckTimerMs = GAME_CONSTANTS.DUCK_DURATION_MS;
     if (this.player.isJumping && this.player.vy > -18) {
-      // Fast-fall slam when ducking mid-air
-      this.player.vy = -22;
+      this.player.vy = -24;
     }
   }
 
@@ -203,7 +240,7 @@ export class GameEngine {
     if (ducking && !this.player.duckHoldFromPose) {
       this.audio.playDuck();
       if (this.player.isJumping && this.player.vy > -18) {
-        this.player.vy = -22;
+        this.player.vy = -24;
       }
     }
     this.player.duckHoldFromPose = ducking;
@@ -221,13 +258,11 @@ export class GameEngine {
     const dt = Math.min(dtSec, 0.05);
     this.timeSec += dt;
 
-    // Visual decay always updates
     this.hitFlash = Math.max(0, this.hitFlash - dt * 2.6);
     this.coinFlash = Math.max(0, this.coinFlash - dt * 3.5);
     this.camShake = Math.max(0, this.camShake - dt * 4.5);
 
     if (this.phase === 'title' || this.phase === 'calibrating') {
-      // Idle scenic cruise animation
       this.player.runCycle += dt * 7;
       this.distance += dt * 8;
       return;
@@ -237,7 +272,7 @@ export class GameEngine {
       this.player.runCycle += dt * 9;
       this.distance += dt * 10;
       const targetX = this.player.targetLane * GAME_CONSTANTS.LANE_WIDTH;
-      this.player.x += (targetX - this.player.x) * Math.min(1, dt * 12);
+      this.player.x += (targetX - this.player.x) * Math.min(1, dt * 20);
 
       this.countdownMs -= dt * 1000;
       const num = Math.ceil(this.countdownMs / 1000);
@@ -262,7 +297,6 @@ export class GameEngine {
     this.distance += dz;
     this.score += dz * 1.4;
 
-    // Combo decay
     if (this.combo > 0) {
       this.comboTimerMs -= dt * 1000;
       if (this.comboTimerMs <= 0) {
@@ -270,24 +304,42 @@ export class GameEngine {
       }
     }
 
-    // Update player lateral motion & lean
+    // Snappier lateral lane response (reduced visual input lag)
     const targetX = this.player.targetLane * GAME_CONSTANTS.LANE_WIDTH;
     const dx = targetX - this.player.x;
-    this.player.x += dx * Math.min(1, dt * 15);
+    this.player.x += dx * Math.min(1, dt * 24);
     this.player.laneTilt = Math.max(-0.35, Math.min(0.35, -dx * 0.14));
 
-    // Jump physics
+    // Advance obstacles first so surface height (ramps + train roofs) is exact
+    for (const obs of this.obstacles) {
+      obs.z += dz;
+    }
+
+    // Determine current ground support height (track = 0, ramp = sloped, train roof = TRAIN_ROOF_Y)
+    const { supportY, onTrain } = this.computeSupportSurface();
+    this.player.onTrain = onTrain;
+
     if (this.player.isJumping) {
       this.player.y += this.player.vy * dt;
       this.player.vy -= GAME_CONSTANTS.GRAVITY * dt;
-      if (this.player.y <= 0) {
-        this.player.y = 0;
+      if (this.player.y <= supportY && this.player.vy <= 0) {
+        this.player.y = supportY;
         this.player.vy = 0;
         this.player.isJumping = false;
       }
+    } else if (supportY > this.player.y) {
+      // Smoothly climb ramp or step onto roof
+      this.player.y = supportY;
+      this.player.vy = 0;
+    } else if (this.player.y > supportY + 0.05) {
+      // Walked off the back or side of a train -> fall smoothly with gravity
+      this.player.isJumping = true;
+      this.player.vy = 0;
+    } else {
+      this.player.y = supportY;
     }
 
-    // Duck timer (for keyboard/swipe; pose hold keeps isDucking active while crouched)
+    // Duck timer
     if (this.player.duckTimerMs > 0) {
       this.player.duckTimerMs -= dt * 1000;
       if (this.player.duckTimerMs <= 0 && !this.player.duckHoldFromPose) {
@@ -301,7 +353,15 @@ export class GameEngine {
 
     this.player.runCycle += dt * (this.speed * 0.52);
 
-    // Spawn waves with speed-scaled reaction spacing
+    // Check collisions against obstacles
+    for (const obs of this.obstacles) {
+      if (!obs.hit) {
+        this.checkObstacleCollision(obs);
+      }
+    }
+    this.obstacles = this.obstacles.filter((o) => o.z - o.length * 0.5 < GAME_CONSTANTS.DESPAWN_Z);
+
+    // Spawn waves
     this.distanceUntilNextWave -= dz;
     if (this.distanceUntilNextWave <= 0) {
       const wave = this.spawner.spawnWave(GAME_CONSTANTS.SPAWN_Z, this.speed);
@@ -310,15 +370,6 @@ export class GameEngine {
       const speedBonusGap = (this.speed - preset.startSpeed) * 0.65;
       this.distanceUntilNextWave = preset.minWaveGap + wave.waveDepth + speedBonusGap;
     }
-
-    // Advance obstacles & check forgiving collisions
-    for (const obs of this.obstacles) {
-      obs.z += dz;
-      if (!obs.hit) {
-        this.checkObstacleCollision(obs);
-      }
-    }
-    this.obstacles = this.obstacles.filter((o) => o.z - o.length * 0.5 < GAME_CONSTANTS.DESPAWN_Z);
 
     // Advance coins & collect
     for (const coin of this.coins) {
@@ -329,17 +380,55 @@ export class GameEngine {
     }
     this.coins = this.coins.filter((c) => !c.collected && c.z < GAME_CONSTANTS.DESPAWN_Z);
 
-    // Track best score live
     if (Math.floor(this.score) > this.bestScore) {
       this.bestScore = Math.floor(this.score);
       saveBestScore(this.bestScore);
     }
   }
 
+  private computeSupportSurface(): { supportY: number; onTrain: boolean } {
+    let supportY = 0;
+    let onTrain = false;
+    const laneTol = GAME_CONSTANTS.LANE_WIDTH * 0.45;
+
+    for (const obs of this.obstacles) {
+      const laneCenterX = obs.lane * GAME_CONSTANTS.LANE_WIDTH;
+      if (Math.abs(this.player.x - laneCenterX) > laneTol) continue;
+
+      const halfLen = obs.length * 0.5;
+      const frontZ = obs.z + halfLen;
+      const backZ = obs.z - halfLen;
+
+      if (obs.kind === 'ramp') {
+        if (0 <= frontZ + 0.35 && 0 >= backZ - 0.55) {
+          const progress = Math.max(0, Math.min(1, (frontZ - 0) / obs.length));
+          const rampY = progress * GAME_CONSTANTS.TRAIN_ROOF_Y;
+          if (rampY > supportY) {
+            supportY = rampY;
+            onTrain = progress > 0.3;
+          }
+        }
+      } else if (obs.kind === 'train') {
+        if (0 <= frontZ + 0.45 && 0 >= backZ - 0.45) {
+          // Player is high enough to ride smoothly on top of this train roof
+          if (this.player.y >= GAME_CONSTANTS.TRAIN_ROOF_Y - 0.9) {
+            if (GAME_CONSTANTS.TRAIN_ROOF_Y > supportY) {
+              supportY = GAME_CONSTANTS.TRAIN_ROOF_Y;
+              onTrain = true;
+            }
+          }
+        }
+      }
+    }
+
+    return { supportY, onTrain };
+  }
+
   private checkObstacleCollision(obs: ObstacleEntity): void {
+    if (obs.kind === 'ramp') return; // Ramps are climbable, never harmful!
+
     const laneCenterX = obs.lane * GAME_CONSTANTS.LANE_WIDTH;
     const lateralDist = Math.abs(this.player.x - laneCenterX);
-    // Forgiving lateral hitbox (body steps are slightly softer than thumb swipes)
     if (lateralDist > GAME_CONSTANTS.LANE_WIDTH * 0.36) return;
 
     const halfLen = obs.length * 0.5;
@@ -349,21 +438,21 @@ export class GameEngine {
 
     if (obsFront < -playerHalfDepth || obsBack > playerHalfDepth) return;
 
-    // Height clearance checks
     if (obs.kind === 'low_barrier') {
-      // Cleared if player jumped above 0.85m
       if (this.player.y >= 0.85) return;
     } else if (obs.kind === 'overhead_sign') {
-      // Cleared if player is ducking/squatting
-      if (this.player.isDucking) return;
+      if (this.player.isDucking || this.player.y >= 2.8) return;
+    } else if (obs.kind === 'train') {
+      // Safe if running or jumping on top of the train roof!
+      if (this.player.y >= GAME_CONSTANTS.TRAIN_ROOF_Y - 0.9) return;
     }
-    // Trains cannot be jumped over or ducked under
 
     if (this.player.invulnMs > 0) return;
 
     obs.hit = true;
     this.hitFlash = 1;
     this.camShake = 1;
+    this.hitEventSeq += 1;
     this.combo = 0;
     this.audio.playHit();
 
@@ -376,6 +465,7 @@ export class GameEngine {
     if (this.hearts <= 0) {
       this.hearts = 0;
       saveBestScore(this.bestScore);
+      this.bankRunCoins();
       this.audio.playGameOver();
       this.setPhase('gameover');
     } else {
@@ -390,7 +480,7 @@ export class GameEngine {
     const playerCenterY = this.player.y + (this.player.isDucking ? 0.55 : 1.05);
     const dy = Math.abs(playerCenterY - coin.y);
 
-    if (dx < 1.15 && dz < 1.25 && dy < 1.35) {
+    if (dx < 1.2 && dz < 1.3 && dy < 1.45) {
       coin.collected = true;
       this.coinsCollected += 1;
       this.combo += 1;
@@ -403,13 +493,20 @@ export class GameEngine {
 
   getSnapshot(): FrameSnapshot {
     const countdownValue = this.phase === 'countdown' ? Math.max(1, Math.ceil(this.countdownMs / 1000)) : 0;
+    const liveTotalCoins = this.shopProfile.totalCoins + (this.coinsCollected - this.coinsBankedThisRun);
+
     return {
       phase: this.phase,
+      theme: this.tuning.theme,
+      skinId: this.shopProfile.equippedSkin,
+      deathEffectId: this.shopProfile.equippedEffect,
+      hitEventSeq: this.hitEventSeq,
       timeSec: this.timeSec,
       speed: Math.round(this.speed * 10) / 10,
       distance: Math.round(this.distance * 10) / 10,
       score: Math.floor(this.score),
       coinsCollected: this.coinsCollected,
+      totalCoins: liveTotalCoins,
       bestScore: this.bestScore,
       hearts: this.hearts,
       maxHearts: GAME_CONSTANTS.MAX_HEARTS,
@@ -426,6 +523,7 @@ export class GameEngine {
         targetLane: this.player.targetLane,
         isJumping: this.player.isJumping,
         isDucking: this.player.isDucking,
+        onTrain: this.player.onTrain,
         invuln: this.player.invulnMs > 0,
         runCycle: Math.round(this.player.runCycle * 100) / 100,
         laneTilt: Math.round(this.player.laneTilt * 1000) / 1000,

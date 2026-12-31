@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { GAME_CONSTANTS, type SkinDefinition } from '../config/defaults';
 import {
   createCoinFaceTexture,
   createDuckSignTexture,
   createJumpBarrierTexture,
+  createRampDeckTexture,
   createTrainFrontTexture,
   createTrainSideTexture,
   TRAIN_LIVERIES,
@@ -11,6 +13,7 @@ import {
 export interface SharedAssetResources {
   duckSignTex: THREE.CanvasTexture;
   jumpBarrierTex: THREE.CanvasTexture;
+  rampDeckTex: THREE.CanvasTexture;
   coinFaceTex: THREE.CanvasTexture;
   trainFrontTextures: THREE.CanvasTexture[];
   trainSideTextures: THREE.CanvasTexture[];
@@ -47,6 +50,7 @@ export function createSharedAssetResources(): SharedAssetResources {
   return {
     duckSignTex: createDuckSignTexture(),
     jumpBarrierTex: createJumpBarrierTexture(),
+    rampDeckTex: createRampDeckTexture(),
     coinFaceTex: createCoinFaceTexture(),
     trainFrontTextures: TRAIN_LIVERIES.map((l) => createTrainFrontTexture(l)),
     trainSideTextures: TRAIN_LIVERIES.map((l) => createTrainSideTexture(l)),
@@ -85,6 +89,17 @@ export function createSharedAssetResources(): SharedAssetResources {
   };
 }
 
+export interface RunnerSkinMaterials {
+  jacket: THREE.MeshStandardMaterial;
+  jacketTrim: THREE.MeshStandardMaterial;
+  stripe: THREE.MeshStandardMaterial;
+  joggers: THREE.MeshStandardMaterial;
+  cap: THREE.MeshStandardMaterial;
+  shoeUpper: THREE.MeshStandardMaterial;
+  pack: THREE.MeshStandardMaterial;
+  packAccent: THREE.MeshStandardMaterial;
+}
+
 export interface RunnerRig {
   root: THREE.Group;
   hips: THREE.Group;
@@ -98,6 +113,7 @@ export interface RunnerRig {
   leftKnee: THREE.Group;
   rightHip: THREE.Group;
   rightKnee: THREE.Group;
+  materials: RunnerSkinMaterials;
 }
 
 /**
@@ -317,7 +333,30 @@ export function createRunnerRig(): RunnerRig {
     leftKnee: leftLeg.knee,
     rightHip: rightLeg.hip,
     rightKnee: rightLeg.knee,
+    materials: {
+      jacket: jacketMat,
+      jacketTrim: jacketTrimMat,
+      stripe: stripeMat,
+      joggers: joggerMat,
+      cap: capMat,
+      shoeUpper: shoeUpperMat,
+      pack: packMat,
+      packAccent: packAccentMat,
+    },
   };
+}
+
+export function applyRunnerSkin(rig: RunnerRig, skin: SkinDefinition): void {
+  rig.materials.jacket.color.setHex(skin.jacket);
+  rig.materials.jacketTrim.color.setHex(skin.jacketTrim);
+  rig.materials.stripe.color.setHex(skin.stripe);
+  rig.materials.stripe.emissive.setHex(skin.stripe);
+  rig.materials.joggers.color.setHex(skin.joggers);
+  rig.materials.cap.color.setHex(skin.cap);
+  rig.materials.shoeUpper.color.setHex(skin.shoeUpper);
+  rig.materials.pack.color.setHex(skin.pack);
+  rig.materials.packAccent.color.setHex(skin.packAccent);
+  rig.materials.packAccent.emissive.setHex(skin.packAccent);
 }
 
 /**
@@ -620,3 +659,62 @@ export function createRealisticCoin(res: SharedAssetResources): THREE.Mesh {
 
   return new THREE.Mesh(geo, [rimMat, faceMat, faceMat]);
 }
+
+/**
+ * Builds a sloped industrial steel boarding ramp flush with a train roof.
+ * Front entry lip is at +halfLen (y=0), rising smoothly to -halfLen (y=TRAIN_ROOF_Y).
+ */
+export function createRealisticRamp(res: SharedAssetResources): THREE.Group {
+  const g = new THREE.Group();
+  const len = GAME_CONSTANTS.RAMP_LENGTH;
+  const h = GAME_CONSTANTS.TRAIN_ROOF_Y;
+  const w = 2.22;
+  const slopeLen = Math.hypot(len, h);
+  const angle = Math.atan2(h, len);
+
+  // Sloped steel ramp deck with bright upward chevrons
+  const deckMat = new THREE.MeshStandardMaterial({
+    map: res.rampDeckTex,
+    roughness: 0.45,
+    metalness: 0.35,
+  });
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, slopeLen), [
+    res.darkSteelMat,
+    res.darkSteelMat,
+    deckMat,
+    res.darkSteelMat,
+    res.darkSteelMat,
+    res.darkSteelMat,
+  ]);
+  deck.position.set(0, h * 0.5 - 0.04, 0);
+  deck.rotation.x = angle;
+  g.add(deck);
+
+  // Raised steel side rails along both sloped edges
+  const railGeo = new THREE.BoxGeometry(0.12, 0.32, slopeLen);
+  for (const sx of [-w * 0.5 + 0.04, w * 0.5 - 0.04]) {
+    const rail = new THREE.Mesh(railGeo, res.steelMat);
+    rail.position.set(sx, h * 0.5 + 0.14, 0);
+    rail.rotation.x = angle;
+    g.add(rail);
+  }
+
+  // Structural steel side-skirt truss frames & rear vertical support pillars
+  const backPostGeo = new THREE.BoxGeometry(0.16, h, 0.18);
+  const midPostGeo = new THREE.BoxGeometry(0.14, h * 0.52, 0.16);
+  for (const sx of [-w * 0.46, w * 0.46]) {
+    const backPost = new THREE.Mesh(backPostGeo, res.darkSteelMat);
+    backPost.position.set(sx, h * 0.5, -len * 0.46);
+    const midPost = new THREE.Mesh(midPostGeo, res.darkSteelMat);
+    midPost.position.set(sx, h * 0.26, 0);
+    g.add(backPost, midPost);
+  }
+
+  // Rear crossbar connecting the support legs
+  const crossBar = new THREE.Mesh(new THREE.BoxGeometry(w - 0.2, 0.18, 0.16), res.darkSteelMat);
+  crossBar.position.set(0, h * 0.55, -len * 0.46);
+  g.add(crossBar);
+
+  return g;
+}
+

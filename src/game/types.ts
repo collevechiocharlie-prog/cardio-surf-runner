@@ -1,6 +1,8 @@
+import type { DeathEffectId, SkinId, ThemeMode } from '../config/defaults';
+
 export type Lane = -1 | 0 | 1;
 
-export type ObstacleKind = 'low_barrier' | 'overhead_sign' | 'train';
+export type ObstacleKind = 'low_barrier' | 'overhead_sign' | 'train' | 'ramp';
 
 export type GamePhase =
   | 'title'
@@ -42,15 +44,21 @@ export interface PlayerState {
   invulnMs: number;
   runCycle: number;
   laneTilt: number;
+  onTrain: boolean;
 }
 
 export interface FrameSnapshot {
   phase: GamePhase;
+  theme: ThemeMode;
+  skinId: SkinId;
+  deathEffectId: DeathEffectId;
+  hitEventSeq: number;
   timeSec: number;
   speed: number;
   distance: number;
   score: number;
   coinsCollected: number;
+  totalCoins: number;
   bestScore: number;
   hearts: number;
   maxHearts: number;
@@ -67,13 +75,14 @@ export interface FrameSnapshot {
     targetLane: Lane;
     isJumping: boolean;
     isDucking: boolean;
+    onTrain: boolean;
     invuln: boolean;
     runCycle: number;
     laneTilt: number;
   };
   obstacles: Array<{
     id: number;
-    k: 0 | 1 | 2; // 0=low_barrier, 1=overhead_sign, 2=train
+    k: 0 | 1 | 2 | 3; // 0=low_barrier, 1=overhead_sign, 2=train, 3=ramp
     l: Lane;
     z: number;
     len: number;

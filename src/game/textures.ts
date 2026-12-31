@@ -580,3 +580,127 @@ export function createBuildingFacadeTexture(variant: number): THREE.CanvasTextur
 
   return toTexture(canvas);
 }
+
+/**
+ * Bright sunlit daytime railway ballast texture for Light Mode.
+ */
+export function createDayTrackBedTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(512, 512);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, 0, 512, 512);
+
+  let s = 4242;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+
+  for (let i = 0; i < 4200; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const sz = 1.5 + rand() * 3.5;
+    const shade = Math.floor(155 + rand() * 68);
+    ctx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade - 10})`;
+    ctx.fillRect(x, y, sz, sz);
+  }
+
+  ctx.fillStyle = 'rgba(71, 85, 105, 0.22)';
+  for (const cx of [96, 256, 416]) {
+    ctx.fillRect(cx - 42, 0, 84, 512);
+  }
+
+  return toTexture(canvas, 1, 18);
+}
+
+/**
+ * Bright light-colored modern daytime skyscraper facade texture.
+ */
+export function createDayBuildingFacadeTexture(variant: number): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 512);
+  const bases = ['#f8fafc', '#f1f5f9', '#fef3c7', '#e0f2fe'];
+  ctx.fillStyle = bases[variant % bases.length];
+  ctx.fillRect(0, 0, 256, 512);
+
+  let s = 7001 + variant * 521;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+
+  const windowTints = ['#7dd3fc', '#93c5fd', '#bae6fd', '#60a5fa'];
+
+  for (let y = 16; y < 500; y += 34) {
+    ctx.fillStyle = 'rgba(100, 116, 139, 0.16)';
+    ctx.fillRect(0, y - 4, 256, 3);
+    for (let x = 14; x < 242; x += 38) {
+      const tint = windowTints[Math.floor(rand() * windowTints.length)];
+      ctx.fillStyle = tint;
+      ctx.fillRect(x, y, 24, 20);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 12, y);
+      ctx.lineTo(x, y + 12);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, 24, 20);
+    }
+  }
+
+  return toTexture(canvas);
+}
+
+/**
+ * High-contrast sloped train boarding ramp surface with steel tread & glowing upward chevrons.
+ */
+export function createRampDeckTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 512);
+
+  const grad = ctx.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0, '#334155');
+  grad.addColorStop(0.5, '#475569');
+  grad.addColorStop(1, '#334155');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 512);
+
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 0, 22, 512);
+  ctx.fillRect(234, 0, 22, 512);
+
+  ctx.fillStyle = '#111827';
+  for (let y = 0; y < 512; y += 36) {
+    ctx.fillRect(0, y, 22, 16);
+    ctx.fillRect(234, y, 22, 16);
+  }
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 3;
+  for (let y = 12; y < 512; y += 22) {
+    ctx.beginPath();
+    ctx.moveTo(28, y);
+    ctx.lineTo(228, y);
+    ctx.stroke();
+  }
+
+  for (const cy of [120, 260, 400]) {
+    ctx.save();
+    ctx.shadowColor = '#4ade80';
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 18;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(64, cy + 40);
+    ctx.lineTo(128, cy - 24);
+    ctx.lineTo(192, cy + 40);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  return toTexture(canvas);
+}
+

@@ -50,6 +50,9 @@
           <span class="cast-dot"></span>
           <span id="cast-badge-text">TV Connected</span>
         </div>
+        <button id="btn-shop-bar" class="icon-btn gold-btn" title="Shop">
+          <span>★</span> Shop <span id="toolbar-bank-coins">● 0</span>
+        </button>
         <button id="btn-recalibrate" class="icon-btn hidden" title="Recalibrate">
           <span>◎</span> Recalibrate
         </button>
@@ -61,12 +64,12 @@
         </button>
       </div>
 
-      <!-- Tablet Casting Deck Banner (Shown on tablet when TV Presentation is rendering the 3D game) -->
+      <!-- Tablet Casting Deck Banner (Shown on tablet when TV Presentation renders the 3D game) -->
       <div id="casting-deck" class="tablet-only hidden">
         <div class="casting-deck-card">
           <div class="casting-deck-title">CASTING CLEAN 3D GAME TO TV</div>
           <div class="casting-deck-sub">
-            Only the 3D game is visible on your TV. Use this tablet screen for camera framing, settings & controls.
+            Only the 3D game is visible on your TV. Use this tablet screen for camera framing, settings &amp; controls.
           </div>
           <div class="casting-deck-stats">
             <div><span>SCORE</span><strong id="deck-score">0</strong></div>
@@ -89,11 +92,11 @@
           <div class="eyebrow">CAMERA-CONTROLLED 3D ENDLESS RUNNER</div>
           <h1 class="title-logo">CARDIO<span>SURF</span> 3D</h1>
           <p class="hero-desc">
-            Step left &amp; right to switch subway lanes, jump over yellow barriers, and squat under neon signs.
+            Step left &amp; right to switch lanes, run up train ramps, jump over yellow barriers, and squat under neon signs.
           </p>
           <div class="moves-legend">
             <div class="move-chip"><strong>◀ ▶</strong><span>Step Left / Right</span></div>
-            <div class="move-chip"><strong>▲</strong><span>Jump Over Barriers</span></div>
+            <div class="move-chip"><strong>▲</strong><span>Jump &amp; Ride Ramps</span></div>
             <div class="move-chip"><strong>▼</strong><span>Squat Under Signs</span></div>
           </div>
 
@@ -110,6 +113,7 @@
             <div class="cta-row">
               <button id="btn-start-camera" class="btn-primary">Start Camera Run</button>
               <button id="btn-start-touch" class="btn-secondary">Play Without Camera</button>
+              <button id="btn-open-shop-title" class="btn-gold">★ Shop (<span id="title-bank-coins">0</span>)</button>
             </div>
             <div id="camera-error-msg" class="error-banner hidden"></div>
           </div>
@@ -167,13 +171,45 @@
           <div class="stats-grid">
             <div class="stat-box"><span>SCORE</span><strong id="go-score">0</strong></div>
             <div class="stat-box"><span>BEST</span><strong id="go-best">0</strong></div>
-            <div class="stat-box"><span>COINS</span><strong id="go-coins">0</strong></div>
-            <div class="stat-box"><span>DISTANCE</span><strong id="go-dist">0 m</strong></div>
+            <div class="stat-box"><span>RUN COINS</span><strong id="go-coins">+0</strong></div>
+            <div class="stat-box"><span>TOTAL BANK</span><strong id="go-total-coins">0</strong></div>
           </div>
           <div class="cta-row tablet-only">
             <button id="btn-restart" class="btn-primary">Run Again</button>
+            <button id="btn-open-shop-go" class="btn-gold">★ Shop</button>
             <button id="btn-go-recal" class="btn-secondary">Recalibrate</button>
             <button id="btn-go-title" class="btn-ghost">Title</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tablet-Only Shop Modal (Never visible on TV) -->
+      <div id="shop-modal" class="tablet-only overlay hidden">
+        <div class="card shop-card">
+          <div class="shop-header">
+            <div>
+              <div class="eyebrow">CUSTOMIZE YOUR RUNNER</div>
+              <h2>CardioSurf Shop</h2>
+            </div>
+            <div class="shop-header-right">
+              <div id="shop-coin-balance" class="hud-pill gold large">● 0</div>
+              <button id="btn-close-shop" class="icon-btn small">✕</button>
+            </div>
+          </div>
+
+          <div class="shop-columns">
+            <section class="shop-section">
+              <h3>Runner Skins</h3>
+              <div id="shop-skins-grid" class="shop-list"></div>
+            </section>
+            <section class="shop-section">
+              <h3>Hit &amp; Wipeout Effects</h3>
+              <div id="shop-effects-grid" class="shop-list"></div>
+            </section>
+          </div>
+
+          <div class="cta-row">
+            <button id="btn-done-shop" class="btn-primary">Done</button>
           </div>
         </div>
       </div>

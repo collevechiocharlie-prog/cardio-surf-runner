@@ -1,9 +1,18 @@
 import * as THREE from 'three';
-import { GAME_CONSTANTS } from '../config/defaults';
 import {
+  GAME_CONSTANTS,
+  getEffectById,
+  getSkinById,
+  type DeathEffectId,
+  type SkinId,
+  type ThemeMode,
+} from '../config/defaults';
+import {
+  applyRunnerSkin,
   createRealisticCoin,
   createRealisticDuckSign,
   createRealisticJumpBarrier,
+  createRealisticRamp,
   createRealisticTrain,
   createRunnerRig,
   createSharedAssetResources,
@@ -11,8 +20,24 @@ import {
   type RunnerRig,
   type SharedAssetResources,
 } from './models3d';
-import { createBuildingFacadeTexture, createTrackBedTexture } from './textures';
+import {
+  createBuildingFacadeTexture,
+  createDayBuildingFacadeTexture,
+  createDayTrackBedTexture,
+  createTrackBedTexture,
+} from './textures';
 import type { FrameSnapshot } from './types';
+
+interface BurstParticle {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  life: number;
+  maxLife: number;
+}
 
 export class Renderer3D {
   private readonly container: HTMLElement;
@@ -21,21 +46,47 @@ export class Renderer3D {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly assets: SharedAssetResources;
 
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly keyLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.DirectionalLight;
+  private readonly backRim: THREE.DirectionalLight;
+
+  private readonly nightSunPlane: THREE.Mesh;
+  private readonly daySunPlane: THREE.Mesh;
+  private readonly cloudsGroup = new THREE.Group();
+
   private readonly trackGroup = new THREE.Group();
-  private readonly trackBedTex: THREE.CanvasTexture;
+  private readonly nightTrackTex: THREE.CanvasTexture;
+  private readonly dayTrackTex: THREE.CanvasTexture;
+  private readonly roadMat: THREE.MeshStandardMaterial;
+  private readonly platformMat: THREE.MeshStandardMaterial;
+  private readonly sleeperMat: THREE.MeshStandardMaterial;
+
   private readonly sleeperRows: THREE.Mesh[] = [];
-  private readonly buildings: THREE.Group[] = [];
+  private readonly buildings: Array<{ group: THREE.Group; variant: number; body: THREE.Mesh }> = [];
+  private readonly nightFacadeMats: THREE.MeshStandardMaterial[];
+  private readonly dayFacadeMats: THREE.MeshStandardMaterial[];
+  private readonly nightRoofMat: THREE.MeshStandardMaterial;
+  private readonly dayRoofMat: THREE.MeshStandardMaterial;
   private readonly arches: THREE.Group[] = [];
 
   private readonly runner: RunnerRig;
   private readonly playerShadow: THREE.Mesh;
 
-  // Object pools to keep frame times rock-solid at 60 FPS
+  // Object pools for zero-GC 60 FPS gameplay
   private readonly trainPool: THREE.Group[] = [];
+  private readonly rampPool: THREE.Group[] = [];
   private readonly barrierPool: THREE.Group[] = [];
   private readonly signPool: THREE.Group[] = [];
   private readonly coinPool: THREE.Mesh[] = [];
 
+  // 3D Hit / Death particle burst pool
+  private readonly particles: BurstParticle[] = [];
+  private lastHitEventSeq = 0;
+  private lastAnimTimeSec = 0;
+
+  private currentTheme: ThemeMode = 'night';
+  private currentSkinId: SkinId = 'cyber_cyan';
   private paused = false;
 
   constructor(container: HTMLElement) {
@@ -62,10 +113,50 @@ export class Renderer3D {
     this.container.appendChild(this.renderer.domElement);
 
     this.assets = createSharedAssetResources();
-    this.trackBedTex = createTrackBedTexture();
+    this.nightTrackTex = createTrackBedTexture();
+    this.dayTrackTex = createDayTrackBedTexture();
 
-    this.setupLights();
-    this.setupHorizon();
+    this.roadMat = new THREE.MeshStandardMaterial({
+      map: this.nightTrackTex,
+      roughness: 0.92,
+      metalness: 0.08,
+    });
+    this.platformMat = new THREE.MeshStandardMaterial({ color: 0x263147, roughness: 0.88 });
+    this.sleeperMat = new THREE.MeshStandardMaterial({ color: 0x3b475c, roughness: 0.92 });
+
+    this.nightFacadeMats = [0, 1, 2, 3].map(
+      (v) =>
+        new THREE.MeshStandardMaterial({
+          map: createBuildingFacadeTexture(v),
+          roughness: 0.72,
+          metalness: 0.18,
+        })
+    );
+    this.dayFacadeMats = [0, 1, 2, 3].map(
+      (v) =>
+        new THREE.MeshStandardMaterial({
+          map: createDayBuildingFacadeTexture(v),
+          roughness: 0.65,
+          metalness: 0.12,
+        })
+    );
+    this.nightRoofMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+    this.dayRoofMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.75 });
+
+    // Lights
+    this.hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x1e1b4b, 1.25);
+    this.keyLight = new THREE.DirectionalLight(0xfff4dc, 1.85);
+    this.keyLight.position.set(14, 26, 18);
+    this.fillLight = new THREE.DirectionalLight(0x38bdf8, 0.95);
+    this.fillLight.position.set(-16, 12, -18);
+    this.backRim = new THREE.DirectionalLight(0xf472b6, 0.55);
+    this.backRim.position.set(0, 10, -45);
+    this.scene.add(this.hemiLight, this.keyLight, this.fillLight, this.backRim);
+
+    const horizons = this.setupHorizonsAndClouds();
+    this.nightSunPlane = horizons.nightSun;
+    this.daySunPlane = horizons.daySun;
+
     this.setupTrack();
     this.setupCityScenery();
 
@@ -73,83 +164,115 @@ export class Renderer3D {
     this.scene.add(this.runner.root);
     this.playerShadow = this.createPlayerShadow();
     this.initPools();
+    this.initParticlePool();
 
     window.addEventListener('resize', this.handleResize);
   }
 
-  private setupLights(): void {
-    const hemi = new THREE.HemisphereLight(0xbae6fd, 0x1e1b4b, 1.25);
-    this.scene.add(hemi);
+  private setupHorizonsAndClouds(): { nightSun: THREE.Mesh; daySun: THREE.Mesh } {
+    // Night sunset disc
+    const makeSunPlane = (isDay: boolean): THREE.Mesh => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d')!;
 
-    const keyLight = new THREE.DirectionalLight(0xfff4dc, 1.85);
-    keyLight.position.set(14, 26, 18);
-    this.scene.add(keyLight);
+      const halo = ctx.createRadialGradient(256, 256, 82, 256, 256, 252);
+      if (isDay) {
+        halo.addColorStop(0, 'rgba(255, 253, 224, 0.85)');
+        halo.addColorStop(0.42, 'rgba(253, 224, 71, 0.35)');
+        halo.addColorStop(1, 'rgba(110, 197, 255, 0)');
+      } else {
+        halo.addColorStop(0, 'rgba(255, 110, 165, 0.55)');
+        halo.addColorStop(0.45, 'rgba(192, 68, 178, 0.24)');
+        halo.addColorStop(0.75, 'rgba(79, 70, 229, 0.1)');
+        halo.addColorStop(1, 'rgba(11, 17, 36, 0)');
+      }
+      ctx.fillStyle = halo;
+      ctx.fillRect(0, 0, 512, 512);
 
-    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.95);
-    fillLight.position.set(-16, 12, -18);
-    this.scene.add(fillLight);
+      const discGrad = ctx.createLinearGradient(0, 150, 0, 362);
+      if (isDay) {
+        discGrad.addColorStop(0, '#ffffff');
+        discGrad.addColorStop(0.55, '#fef08a');
+        discGrad.addColorStop(1, '#facc15');
+      } else {
+        discGrad.addColorStop(0, '#fde047');
+        discGrad.addColorStop(0.48, '#fb7185');
+        discGrad.addColorStop(1, '#c026d3');
+      }
+      ctx.fillStyle = discGrad;
+      ctx.beginPath();
+      ctx.arc(256, 256, isDay ? 72 : 106, 0, Math.PI * 2);
+      ctx.fill();
 
-    const backRim = new THREE.DirectionalLight(0xf472b6, 0.55);
-    backRim.position.set(0, 10, -45);
-    this.scene.add(backRim);
-  }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(88, 88),
+        new THREE.MeshBasicMaterial({
+          map: tex,
+          transparent: true,
+          fog: false,
+          depthWrite: false,
+        })
+      );
+      plane.position.set(isDay ? 22 : 0, isDay ? 34 : 22, -142);
+      this.scene.add(plane);
+      return plane;
+    };
 
-  private setupHorizon(): void {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d')!;
+    const nightSun = makeSunPlane(false);
+    const daySun = makeSunPlane(true);
+    daySun.visible = false;
 
-    // Soft atmospheric magenta-to-violet sunset halo fading seamlessly into the night sky
-    const halo = ctx.createRadialGradient(256, 256, 82, 256, 256, 252);
-    halo.addColorStop(0, 'rgba(255, 110, 165, 0.55)');
-    halo.addColorStop(0.45, 'rgba(192, 68, 178, 0.24)');
-    halo.addColorStop(0.75, 'rgba(79, 70, 229, 0.1)');
-    halo.addColorStop(1, 'rgba(11, 17, 36, 0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, 512, 512);
+    // Fluffy stylized daytime white clouds
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.95,
+      metalness: 0,
+      fog: false,
+    });
+    const cloudPositions: Array<[number, number, number, number]> = [
+      [-28, 28, -95, 1.3],
+      [24, 30, -110, 1.5],
+      [-14, 34, -125, 1.1],
+      [38, 25, -80, 1.2],
+      [-36, 26, -65, 1.0],
+      [4, 36, -135, 1.4],
+    ];
+    for (const [cx, cy, cz, scale] of cloudPositions) {
+      const cGroup = new THREE.Group();
+      const puffs: Array<[number, number, number, number]> = [
+        [0, 0, 0, 3.0],
+        [-2.8, -0.4, 0.3, 2.2],
+        [2.9, -0.3, -0.2, 2.4],
+        [0.8, 0.9, 0.1, 2.1],
+      ];
+      for (const [px, py, pz, r] of puffs) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), cloudMat);
+        puff.scale.set(1.25, 0.72, 0.85);
+        puff.position.set(px, py, pz);
+        cGroup.add(puff);
+      }
+      cGroup.position.set(cx, cy, cz);
+      cGroup.scale.setScalar(scale);
+      this.cloudsGroup.add(cGroup);
+    }
+    this.cloudsGroup.visible = false;
+    this.scene.add(this.cloudsGroup);
 
-    // Crisp sunset gradient sun disc inside the halo
-    const discGrad = ctx.createLinearGradient(0, 150, 0, 362);
-    discGrad.addColorStop(0, '#fde047');
-    discGrad.addColorStop(0.48, '#fb7185');
-    discGrad.addColorStop(1, '#c026d3');
-    ctx.fillStyle = discGrad;
-    ctx.beginPath();
-    ctx.arc(256, 256, 106, 0, Math.PI * 2);
-    ctx.fill();
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const sunPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(88, 88),
-      new THREE.MeshBasicMaterial({
-        map: tex,
-        transparent: true,
-        fog: false,
-        depthWrite: false,
-      })
-    );
-    sunPlane.position.set(0, 22, -142);
-    this.scene.add(sunPlane);
+    return { nightSun, daySun };
   }
 
   private setupTrack(): void {
     const roadWidth = GAME_CONSTANTS.LANE_WIDTH * 3 + 2.6;
-    const roadGeo = new THREE.PlaneGeometry(roadWidth, 175);
-    const roadMat = new THREE.MeshStandardMaterial({
-      map: this.trackBedTex,
-      roughness: 0.92,
-      metalness: 0.08,
-    });
-    const road = new THREE.Mesh(roadGeo, roadMat);
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, 175), this.roadMat);
     road.rotation.x = -Math.PI / 2;
     road.position.set(0, 0, -65);
     this.trackGroup.add(road);
 
-    // Concrete metro platforms along both edges with safety yellow tactile edge strip
     const sideGeo = new THREE.BoxGeometry(10, 0.85, 175);
-    const sideMat = new THREE.MeshStandardMaterial({ color: 0x263147, roughness: 0.88 });
     const safetyStripGeo = new THREE.BoxGeometry(0.28, 0.04, 175);
     const safetyStripMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
@@ -160,7 +283,7 @@ export class Renderer3D {
 
     for (const dir of [-1, 1]) {
       const edgeX = dir * (roadWidth * 0.5);
-      const side = new THREE.Mesh(sideGeo, sideMat);
+      const side = new THREE.Mesh(sideGeo, this.platformMat);
       side.position.set(edgeX + dir * 5, 0.32, -65);
       this.trackGroup.add(side);
 
@@ -168,7 +291,6 @@ export class Renderer3D {
       strip.position.set(edgeX + dir * 0.22, 0.76, -65);
       this.trackGroup.add(strip);
 
-      // Subtle glowing rail-edge neon guide
       const trim = new THREE.Mesh(
         new THREE.BoxGeometry(0.1, 0.14, 175),
         dir === -1 ? this.assets.cyanGlowMat : this.assets.pinkGlowMat
@@ -177,7 +299,6 @@ export class Renderer3D {
       this.trackGroup.add(trim);
     }
 
-    // Brushed metallic steel I-profile rails for each of the 3 lanes
     const railGeo = new THREE.BoxGeometry(0.11, 0.1, 175);
     for (const lane of [-1, 0, 1]) {
       const cx = lane * GAME_CONSTANTS.LANE_WIDTH;
@@ -188,7 +309,6 @@ export class Renderer3D {
       }
     }
 
-    // Subtle lane divider lines
     const divGeo = new THREE.PlaneGeometry(0.08, 175);
     const divMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.26 });
     for (const x of [-GAME_CONSTANTS.LANE_WIDTH * 0.5, GAME_CONSTANTS.LANE_WIDTH * 0.5]) {
@@ -198,11 +318,9 @@ export class Renderer3D {
       this.trackGroup.add(div);
     }
 
-    // Concrete railway ties/sleepers spanning each track
     const sleeperGeo = new THREE.BoxGeometry(roadWidth - 1.4, 0.06, 0.34);
-    const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x3b475c, roughness: 0.92 });
     for (let i = 0; i < 44; i++) {
-      const mesh = new THREE.Mesh(sleeperGeo, sleeperMat);
+      const mesh = new THREE.Mesh(sleeperGeo, this.sleeperMat);
       mesh.position.set(0, 0.025, 12 - i * 3.4);
       this.trackGroup.add(mesh);
       this.sleeperRows.push(mesh);
@@ -212,15 +330,6 @@ export class Renderer3D {
   }
 
   private setupCityScenery(): void {
-    const facadeMats = [0, 1, 2, 3].map(
-      (v) =>
-        new THREE.MeshStandardMaterial({
-          map: createBuildingFacadeTexture(v),
-          roughness: 0.72,
-          metalness: 0.18,
-        })
-    );
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
     const trimMats = [this.assets.cyanGlowMat, this.assets.amberGlowMat, this.assets.pinkGlowMat];
 
     for (let i = 0; i < 18; i++) {
@@ -229,16 +338,16 @@ export class Renderer3D {
         const bw = 4.6 + ((i * 7) % 3);
         const bh = 9 + ((i * 11 + (side > 0 ? 5 : 0)) % 15);
         const bd = 6.6;
+        const variant = (i + (side > 0 ? 1 : 0)) % 4;
 
-        const facade = facadeMats[(i + (side > 0 ? 1 : 0)) % facadeMats.length];
+        const facade = this.nightFacadeMats[variant];
         const body = new THREE.Mesh(
           new THREE.BoxGeometry(bw, bh, bd),
-          [facade, facade, roofMat, roofMat, facade, facade]
+          [facade, facade, this.nightRoofMat, this.nightRoofMat, facade, facade]
         );
         body.position.y = bh * 0.5;
         g.add(body);
 
-        // Rooftop parapet & neon skyline accent
         const stripe = new THREE.Mesh(
           new THREE.BoxGeometry(bw + 0.12, 0.22, bd + 0.12),
           trimMats[(i + (side > 0 ? 2 : 0)) % trimMats.length]
@@ -248,11 +357,10 @@ export class Renderer3D {
 
         g.position.set(side * (9.5 + bw * 0.5), 0, 12 - i * 8.6);
         this.scene.add(g);
-        this.buildings.push(g);
+        this.buildings.push({ group: g, variant, body });
       }
     }
 
-    // Overhead steel railway catenary portal arches
     const span = GAME_CONSTANTS.LANE_WIDTH * 3 + 3.0;
     for (let i = 0; i < 6; i++) {
       const arch = new THREE.Group();
@@ -280,7 +388,7 @@ export class Renderer3D {
   private createPlayerShadow(): THREE.Mesh {
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.66, 20),
-      new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.55 })
+      new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.5 })
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.04;
@@ -289,11 +397,18 @@ export class Renderer3D {
   }
 
   private initPools(): void {
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 16; i++) {
       const train = createRealisticTrain(i, this.assets);
       train.visible = false;
       this.scene.add(train);
       this.trainPool.push(train);
+    }
+
+    for (let i = 0; i < 8; i++) {
+      const ramp = createRealisticRamp(this.assets);
+      ramp.visible = false;
+      this.scene.add(ramp);
+      this.rampPool.push(ramp);
     }
 
     for (let i = 0; i < 16; i++) {
@@ -310,11 +425,127 @@ export class Renderer3D {
       this.signPool.push(sign);
     }
 
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 56; i++) {
       const coin = createRealisticCoin(this.assets);
       coin.visible = false;
       this.scene.add(coin);
       this.coinPool.push(coin);
+    }
+  }
+
+  private initParticlePool(): void {
+    const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+    for (let i = 0; i < 36; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 1 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.particles.push({
+        mesh,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        life: 0,
+        maxLife: 0.7,
+      });
+    }
+  }
+
+  private triggerHitBurst(x: number, y: number, effectId: DeathEffectId): void {
+    const effect = getEffectById(effectId);
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i];
+      const angle = (i / this.particles.length) * Math.PI * 2 + (i % 5) * 0.22;
+      const speed = 3.2 + (i % 7) * 1.1;
+      p.mesh.visible = true;
+      p.mesh.position.set(x, y + 1.15, GAME_CONSTANTS.PLAYER_Z);
+      p.mesh.scale.setScalar(0.8 + (i % 4) * 0.25);
+      const mat = p.mesh.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(effect.colors[i % effect.colors.length]);
+      mat.opacity = 1;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = 3.5 + (i % 6) * 1.45;
+      p.vz = Math.sin(angle) * speed * 0.9;
+      p.rx = 5 + (i % 5) * 2;
+      p.ry = 4 + (i % 4) * 2.5;
+      p.maxLife = 0.65 + (i % 4) * 0.14;
+      p.life = p.maxLife;
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (const p of this.particles) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.mesh.visible = false;
+        continue;
+      }
+      p.vy -= 18 * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.x += p.rx * dt;
+      p.mesh.rotation.y += p.ry * dt;
+      const frac = Math.max(0, p.life / p.maxLife);
+      (p.mesh.material as THREE.MeshBasicMaterial).opacity = frac;
+      p.mesh.scale.setScalar(frac * 1.1);
+    }
+  }
+
+  private applyTheme(theme: ThemeMode): void {
+    if (this.currentTheme === theme) return;
+    this.currentTheme = theme;
+    const isDay = theme === 'day';
+
+    // Sky & fog
+    const skyHex = isDay ? 0x5eb8ff : 0x0b1124;
+    const fogHex = isDay ? 0xbbe6ff : 0x0b1124;
+    this.scene.background = new THREE.Color(skyHex);
+    this.scene.fog = new THREE.FogExp2(fogHex, isDay ? 0.0068 : 0.0105);
+
+    // Sun & Clouds
+    this.nightSunPlane.visible = !isDay;
+    this.daySunPlane.visible = isDay;
+    this.cloudsGroup.visible = isDay;
+
+    // Lighting
+    if (isDay) {
+      this.hemiLight.color.setHex(0xffffff);
+      this.hemiLight.groundColor.setHex(0x94a3b8);
+      this.hemiLight.intensity = 1.45;
+      this.keyLight.color.setHex(0xfffbeb);
+      this.keyLight.intensity = 2.1;
+      this.fillLight.color.setHex(0x7dd3fc);
+      this.fillLight.intensity = 0.7;
+      this.backRim.intensity = 0.25;
+      this.renderer.toneMappingExposure = 1.08;
+    } else {
+      this.hemiLight.color.setHex(0xbae6fd);
+      this.hemiLight.groundColor.setHex(0x1e1b4b);
+      this.hemiLight.intensity = 1.25;
+      this.keyLight.color.setHex(0xfff4dc);
+      this.keyLight.intensity = 1.85;
+      this.fillLight.color.setHex(0x38bdf8);
+      this.fillLight.intensity = 0.95;
+      this.backRim.intensity = 0.55;
+      this.renderer.toneMappingExposure = 1.15;
+    }
+
+    // Track bed, concrete platforms, sleepers
+    this.roadMat.map = isDay ? this.dayTrackTex : this.nightTrackTex;
+    this.roadMat.needsUpdate = true;
+    this.platformMat.color.setHex(isDay ? 0xe2e8f0 : 0x263147);
+    this.sleeperMat.color.setHex(isDay ? 0x94a3b8 : 0x3b475c);
+
+    // Swap light vs dark city building facades
+    const facadeSet = isDay ? this.dayFacadeMats : this.nightFacadeMats;
+    const roof = isDay ? this.dayRoofMat : this.nightRoofMat;
+    for (const b of this.buildings) {
+      const f = facadeSet[b.variant];
+      b.body.material = [f, f, roof, roof, f, f];
     }
   }
 
@@ -325,8 +556,26 @@ export class Renderer3D {
   applySnapshot(snap: FrameSnapshot): void {
     if (this.paused) return;
 
-    // Scroll ballast gravel texture + sleepers + city + catenary arches
-    this.trackBedTex.offset.y = -(snap.distance * 0.105) % 1;
+    const dt = this.lastAnimTimeSec > 0 ? Math.min(0.05, Math.max(0.001, snap.timeSec - this.lastAnimTimeSec)) : 0.016;
+    this.lastAnimTimeSec = snap.timeSec;
+
+    // Live Day/Night theme & Skin sync (works identically on Tablet & Smart View TV)
+    if (snap.theme && snap.theme !== this.currentTheme) {
+      this.applyTheme(snap.theme);
+    }
+    if (snap.skinId && snap.skinId !== this.currentSkinId) {
+      this.currentSkinId = snap.skinId;
+      applyRunnerSkin(this.runner, getSkinById(snap.skinId));
+    }
+    if (snap.hitEventSeq > this.lastHitEventSeq) {
+      this.lastHitEventSeq = snap.hitEventSeq;
+      this.triggerHitBurst(snap.player.x, snap.player.y, snap.deathEffectId);
+    }
+    this.updateParticles(dt);
+
+    // Scroll active ballast texture + sleepers + city + catenary arches
+    const activeTrackTex = this.currentTheme === 'day' ? this.dayTrackTex : this.nightTrackTex;
+    activeTrackTex.offset.y = -(snap.distance * 0.105) % 1;
 
     const sleeperOffset = snap.distance % 3.4;
     for (let i = 0; i < this.sleeperRows.length; i++) {
@@ -339,7 +588,7 @@ export class Renderer3D {
       const row = Math.floor(i / 2);
       let z = 12 - row * 8.6 + bldOffset;
       if (z > 18) z -= bldSpan;
-      this.buildings[i].position.z = z;
+      this.buildings[i].group.position.z = z;
     }
 
     const archSpan = 6 * 26;
@@ -350,7 +599,7 @@ export class Renderer3D {
       this.arches[i].position.z = z;
     }
 
-    // Subtle pulsing strobe effect on barrier amber lamps & gantry pink beacons
+    // Subtle pulsing strobe on hazard lamps
     const strobe = 0.72 + 0.28 * Math.sin(snap.timeSec * 9.0);
     this.assets.amberGlowMat.color.setRGB(1.0 * strobe, 0.88 * strobe, 0.28 * strobe);
     this.assets.pinkGlowMat.color.setRGB(0.96 * strobe, 0.44 * strobe, 0.72 * strobe);
@@ -358,20 +607,25 @@ export class Renderer3D {
     // Animate articulated runner character
     this.animateRunner(snap);
 
-    // Ground shadow tracks X and shrinks smoothly with jump height
-    const shadowScale = Math.max(0.35, 1 - snap.player.y * 0.18);
-    this.playerShadow.position.x = snap.player.x;
+    // Shadow sits on train roof when on top of a train, or track ground otherwise
+    const shadowBaseY = snap.player.onTrain ? GAME_CONSTANTS.TRAIN_ROOF_Y + 0.04 : 0.04;
+    const heightAboveShadow = Math.max(0, snap.player.y - (shadowBaseY - 0.04));
+    const shadowScale = Math.max(0.35, 1 - heightAboveShadow * 0.18);
+    this.playerShadow.position.set(snap.player.x, shadowBaseY, GAME_CONSTANTS.PLAYER_Z);
     this.playerShadow.scale.set(shadowScale, shadowScale, 1);
 
-    // Subtle camera follow + hit shake
+    // Dynamic elevated camera follows smoothly when climbing ramps / running on train roofs!
     const shakeX = snap.camShake > 0 ? Math.sin(snap.timeSec * 72) * snap.camShake * 0.35 : 0;
     const shakeY = snap.camShake > 0 ? Math.cos(snap.timeSec * 64) * snap.camShake * 0.25 : 0;
+    const targetCamY = 4.85 + snap.player.y * 0.72;
     this.camera.position.x = snap.player.x * 0.36 + shakeX;
-    this.camera.position.y = 4.85 + snap.player.y * 0.18 + shakeY;
-    this.camera.lookAt(snap.player.x * 0.2, 1.75, -16);
+    this.camera.position.y += (targetCamY - this.camera.position.y) * 0.16;
+    this.camera.position.y += shakeY * 0.3;
+    this.camera.lookAt(snap.player.x * 0.2, 1.75 + snap.player.y * 0.52, -16);
 
-    // Sync obstacle pools
+    // Sync obstacle pools (trains, ramps, barriers, duck signs)
     let tIdx = 0;
+    let rIdx = 0;
     let bIdx = 0;
     let sIdx = 0;
     for (const o of snap.obstacles) {
@@ -381,6 +635,10 @@ export class Renderer3D {
         mesh.visible = true;
         mesh.position.set(x, 0, o.z);
         setTrainLivery(mesh, o.c, this.assets);
+      } else if (o.k === 3 && rIdx < this.rampPool.length) {
+        const mesh = this.rampPool[rIdx++];
+        mesh.visible = true;
+        mesh.position.set(x, 0, o.z);
       } else if (o.k === 0 && bIdx < this.barrierPool.length) {
         const mesh = this.barrierPool[bIdx++];
         mesh.visible = true;
@@ -392,10 +650,11 @@ export class Renderer3D {
       }
     }
     for (let i = tIdx; i < this.trainPool.length; i++) this.trainPool[i].visible = false;
+    for (let i = rIdx; i < this.rampPool.length; i++) this.rampPool[i].visible = false;
     for (let i = bIdx; i < this.barrierPool.length; i++) this.barrierPool[i].visible = false;
     for (let i = sIdx; i < this.signPool.length; i++) this.signPool[i].visible = false;
 
-    // Sync embossed coin pool
+    // Sync coin pool
     let cIdx = 0;
     for (const c of snap.coins) {
       if (cIdx >= this.coinPool.length) break;
@@ -418,7 +677,6 @@ export class Renderer3D {
     r.hips.rotation.z = p.laneTilt;
 
     if (p.isDucking) {
-      // Realistic low athletic crouch/squat (knees bent back, torso pitched forward, head looking ahead)
       r.hips.position.y = 0.52;
       r.torso.rotation.x = -0.58;
       r.torso.rotation.y = 0;
@@ -440,7 +698,6 @@ export class Renderer3D {
     }
 
     if (p.isJumping) {
-      // Dynamic athletic hurdle/jump tuck pose
       r.hips.position.y = 0.96;
       r.torso.rotation.x = -0.22;
       r.torso.rotation.y = 0;
@@ -460,7 +717,6 @@ export class Renderer3D {
       return;
     }
 
-    // Realistic sprinting gait with natural hip bob, torso counter-twist, and knee/elbow articulation
     const c = p.runCycle;
     const s = Math.sin(c);
     const bob = Math.abs(s) * 0.085;
@@ -470,15 +726,12 @@ export class Renderer3D {
     r.torso.rotation.y = s * 0.16;
     r.head.rotation.x = 0.12;
 
-    // Legs: +X swings thigh forward (-Z), -X swings thigh back (+Z)
     r.leftHip.rotation.x = s * 0.86;
     r.rightHip.rotation.x = -s * 0.86;
 
-    // Knees always bend backward (-X) naturally during lift & recovery
     r.leftKnee.rotation.x = -Math.max(0.12, 0.55 - Math.cos(c) * 0.65);
     r.rightKnee.rotation.x = -Math.max(0.12, 0.55 + Math.cos(c) * 0.65);
 
-    // Arms pump in opposition to legs with bent elbows (+X bends forearm forward)
     r.leftShoulder.rotation.x = -s * 0.76;
     r.leftShoulder.rotation.z = -0.08;
     r.leftElbow.rotation.x = 1.2 + Math.max(0, -s) * 0.35;

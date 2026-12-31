@@ -2,6 +2,7 @@ import { GAME_CONSTANTS } from '../config/defaults';
 import type { CoinEntity, Lane, ObstacleEntity, ObstacleKind } from './types';
 
 const LANES: Lane[] = [-1, 0, 1];
+const TRAIN_LEN = 11.5;
 
 export interface SpawnedWave {
   obstacles: ObstacleEntity[];
@@ -20,14 +21,12 @@ export class WaveSpawner {
 
   /**
    * Generates a guaranteed-solvable obstacle + coin wave at spawnZ.
-   * At least one lane is always passable (open, jumpable, or duckable),
-   * and trains never block all three lanes simultaneously.
+   * Includes occasional ramped trains so the runner can climb onto train roofs.
    */
   spawnWave(spawnZ: number, speed: number, rng: () => number = Math.random): SpawnedWave {
     const obstacles: ObstacleEntity[] = [];
     const coins: CoinEntity[] = [];
 
-    // Pick a guaranteed-passable lane reachable from lastSafeLane
     const reachable = LANES.filter((l) => Math.abs(l - this.lastSafeLane) <= 1);
     const safeLane = reachable[Math.floor(rng() * reachable.length)];
     this.lastSafeLane = safeLane;
@@ -35,8 +34,56 @@ export class WaveSpawner {
     const patternRoll = rng();
     let waveDepth = 10;
 
-    if (patternRoll < 0.24) {
-      // Pattern 1: Two trains + 1 open lane with coin line
+    if (patternRoll < 0.26) {
+      // Pattern 1: RAMPED TRAIN ROOFTOP RUN!
+      // Spawn a train with a boarding ramp right in front on safeLane + rooftop coin trail
+      const trainZ = spawnZ - GAME_CONSTANTS.RAMP_LENGTH - 1.5;
+      const rampZ = trainZ + TRAIN_LEN * 0.5 + GAME_CONSTANTS.RAMP_LENGTH * 0.5;
+
+      obstacles.push(this.makeObstacle('ramp', safeLane, rampZ, rng));
+      obstacles.push(this.makeObstacle('train', safeLane, trainZ, rng));
+
+      // Coins guiding up the ramp & along the train roof
+      this.addRampCoinClimb(coins, safeLane, rampZ);
+      this.addCoinLine(
+        coins,
+        safeLane,
+        trainZ + 4.2,
+        5,
+        2.1,
+        GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95
+      );
+
+      // Sometimes chain a second train right behind for an extended rooftop sprint!
+      const chainSecond = rng() < 0.55;
+      if (chainSecond) {
+        const secondTrainZ = trainZ - TRAIN_LEN - 0.8;
+        obstacles.push(this.makeObstacle('train', safeLane, secondTrainZ, rng));
+        this.addCoinLine(
+          coins,
+          safeLane,
+          secondTrainZ + 4.2,
+          5,
+          2.1,
+          GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95
+        );
+      }
+
+      // Place another train or obstacle in one of the other lanes for variety
+      const otherLanes = LANES.filter((l) => l !== safeLane);
+      const sideTrainLane = otherLanes[Math.floor(rng() * otherLanes.length)];
+      obstacles.push(this.makeObstacle('train', sideTrainLane, trainZ - 2, rng));
+
+      const thirdLane = otherLanes.find((l) => l !== sideTrainLane)!;
+      if (rng() < 0.6) {
+        obstacles.push(
+          this.makeObstacle(rng() < 0.5 ? 'low_barrier' : 'overhead_sign', thirdLane, spawnZ, rng)
+        );
+      }
+
+      waveDepth = chainSecond ? 28 : 18;
+    } else if (patternRoll < 0.44) {
+      // Pattern 2: Two trains + 1 open lane with coin line
       for (const lane of LANES) {
         if (lane === safeLane) {
           this.addCoinLine(coins, lane, spawnZ, 5, 2.4, 1.0);
@@ -45,22 +92,22 @@ export class WaveSpawner {
         }
       }
       waveDepth = 14;
-    } else if (patternRoll < 0.44) {
-      // Pattern 2: Full-width Jump Barriers (all 3 lanes require a jump!) with coin arc
+    } else if (patternRoll < 0.62) {
+      // Pattern 3: Full-width Jump Barriers (all 3 lanes require a jump!) with coin arc
       for (const lane of LANES) {
         obstacles.push(this.makeObstacle('low_barrier', lane, spawnZ, rng));
       }
       this.addJumpCoinArc(coins, safeLane, spawnZ);
       waveDepth = 6;
-    } else if (patternRoll < 0.64) {
-      // Pattern 3: Full-width Overhead Signs (all 3 lanes require a squat/duck!) with low coin line
+    } else if (patternRoll < 0.78) {
+      // Pattern 4: Full-width Overhead Duck Signs with low coin line
       for (const lane of LANES) {
         obstacles.push(this.makeObstacle('overhead_sign', lane, spawnZ, rng));
       }
       this.addCoinLine(coins, safeLane, spawnZ - 4, 4, 2.2, 0.55);
       waveDepth = 6;
-    } else if (patternRoll < 0.82) {
-      // Pattern 4: Mixed cardio choice — 1 train, 1 jump barrier, 1 overhead sign
+    } else {
+      // Pattern 5: Mixed cardio choice — 1 train, 1 jump barrier, 1 overhead sign
       const otherLanes = LANES.filter((l) => l !== safeLane);
       const trainLane = otherLanes[Math.floor(rng() * otherLanes.length)];
       const thirdLane = otherLanes.find((l) => l !== trainLane)!;
@@ -77,36 +124,15 @@ export class WaveSpawner {
       } else {
         this.addCoinLine(coins, safeLane, spawnZ - 3, 4, 2.1, 0.55);
       }
-      waveDepth = 12;
-    } else {
-      // Pattern 5: Single train + staggered barrier/sign in another lane
-      const otherLanes = LANES.filter((l) => l !== safeLane);
-      const trainLane = otherLanes[0];
-      const actionLane = otherLanes[1];
-      obstacles.push(this.makeObstacle('train', trainLane, spawnZ, rng));
-      obstacles.push(
-        this.makeObstacle(rng() < 0.5 ? 'low_barrier' : 'overhead_sign', actionLane, spawnZ - 2, rng)
-      );
-      // Safe lane gets a bonus coin trail or a single clearable hurdle at higher speed
-      if (speed > 24 && rng() < 0.5) {
-        const hurdle: ObstacleKind = rng() < 0.5 ? 'low_barrier' : 'overhead_sign';
-        obstacles.push(this.makeObstacle(hurdle, safeLane, spawnZ, rng));
-        if (hurdle === 'low_barrier') {
-          this.addJumpCoinArc(coins, safeLane, spawnZ);
-        } else {
-          this.addCoinLine(coins, safeLane, spawnZ - 3, 4, 2.1, 0.55);
-        }
-      } else {
-        this.addCoinLine(coins, safeLane, spawnZ - 4, 5, 2.3, 1.0);
-      }
-      waveDepth = 12;
+      waveDepth = speed > 26 ? 13 : 11;
     }
 
     return { obstacles, coins, waveDepth };
   }
 
   private makeObstacle(kind: ObstacleKind, lane: Lane, z: number, rng: () => number): ObstacleEntity {
-    const length = kind === 'train' ? 11.5 : 1.4;
+    const length =
+      kind === 'train' ? TRAIN_LEN : kind === 'ramp' ? GAME_CONSTANTS.RAMP_LENGTH : 1.4;
     return {
       id: this.nextId++,
       kind,
@@ -132,6 +158,23 @@ export class WaveSpawner {
         id: this.nextId++,
         lane,
         z: startZ - i * spacing,
+        y,
+        collected: false,
+      });
+    }
+  }
+
+  private addRampCoinClimb(coins: CoinEntity[], lane: Lane, rampCenterZ: number): void {
+    const half = GAME_CONSTANTS.RAMP_LENGTH * 0.5;
+    const steps = 3;
+    for (let i = 0; i < steps; i++) {
+      const frac = (i + 0.5) / steps;
+      const z = rampCenterZ + half - frac * GAME_CONSTANTS.RAMP_LENGTH;
+      const y = frac * GAME_CONSTANTS.TRAIN_ROOF_Y + 0.95;
+      coins.push({
+        id: this.nextId++,
+        lane,
+        z,
         y,
         collected: false,
       });
