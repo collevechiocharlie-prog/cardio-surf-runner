@@ -3,6 +3,7 @@ export type ThemeMode = 'night' | 'day';
 export type SmartViewMode = 'dual_screen' | 'clean_mirror';
 export type SkinId = 'cyber_cyan' | 'solar_blaze' | 'midnight_stealth' | 'mint_pulse' | 'gold_champion';
 export type DeathEffectId = 'classic_sparks' | 'neon_confetti' | 'electric_shock' | 'gold_burst';
+export type BuildingSkinId = 'neon_arcade' | 'sakura_pagoda' | 'cyber_billboard' | 'golden_tower';
 
 export interface TuningConfig {
   laneThreshold: number;
@@ -45,6 +46,50 @@ export interface DeathEffectDefinition {
   previewHex: string;
   colors: number[];
 }
+
+export interface BuildingSkinDefinition {
+  id: BuildingSkinId;
+  name: string;
+  description: string;
+  price: number;
+  previewFrom: string;
+  previewTo: string;
+}
+
+export const BUILDING_SKINS: BuildingSkinDefinition[] = [
+  {
+    id: 'neon_arcade',
+    name: 'Neon Arcade Tower',
+    description: 'Retro glowing arcade marquee & neon trim',
+    price: 2000,
+    previewFrom: '#ec4899',
+    previewTo: '#38bdf8',
+  },
+  {
+    id: 'sakura_pagoda',
+    name: 'Sakura Pagoda',
+    description: 'Tiered crimson pagoda roofs & warm lanterns',
+    price: 2500,
+    previewFrom: '#dc2626',
+    previewTo: '#fbcfe8',
+  },
+  {
+    id: 'cyber_billboard',
+    name: 'Cyber Billboard HQ',
+    description: 'Glass mega-tower with giant glowing billboard',
+    price: 3000,
+    previewFrom: '#06b6d4',
+    previewTo: '#6366f1',
+  },
+  {
+    id: 'golden_tower',
+    name: 'Golden Skyscraper',
+    description: 'Art-deco gold & marble spire landmark',
+    price: 4000,
+    previewFrom: '#facc15',
+    previewTo: '#b45309',
+  },
+];
 
 export const SKINS: SkinDefinition[] = [
   {
@@ -154,6 +199,7 @@ export interface ShopProfile {
   totalCoins: number;
   ownedSkins: SkinId[];
   ownedEffects: DeathEffectId[];
+  ownedBuildings: BuildingSkinId[];
   equippedSkin: SkinId;
   equippedEffect: DeathEffectId;
 }
@@ -162,6 +208,7 @@ export const DEFAULT_SHOP_PROFILE: ShopProfile = {
   totalCoins: 0,
   ownedSkins: ['cyber_cyan'],
   ownedEffects: ['classic_sparks'],
+  ownedBuildings: [],
   equippedSkin: 'cyber_cyan',
   equippedEffect: 'classic_sparks',
 };
@@ -189,9 +236,13 @@ export const GAME_CONSTANTS = {
   LANE_WIDTH: 2.8,
   PLAYER_Z: 0,
   TRAIN_ROOF_Y: 3.38,
+  TUNNEL_ROOF_Y: 5.05,
+  TUNNEL_LENGTH: 44,
   RAMP_LENGTH: 6.4,
   GRAVITY: 38,
-  JUMP_VELOCITY: 14.8,
+  // Peak jump = 12.6^2 / (2*38) = 2.09m: clears barriers & hops train->tunnel (3.38+2.09=5.47 > 5.05),
+  // while making it impossible to jump onto a 3.38m train directly from ground level!
+  JUMP_VELOCITY: 12.6,
   DUCK_DURATION_MS: 650,
   INVULN_DURATION_MS: 1600,
   MAX_HEARTS: 3,
@@ -256,16 +307,20 @@ export function loadShopProfile(): ShopProfile {
     const raw = localStorage.getItem(SHOP_PROFILE_KEY);
     if (!raw) return { ...DEFAULT_SHOP_PROFILE };
     const parsed = JSON.parse(raw) as Partial<ShopProfile>;
-    const ownedSkins = Array.isArray(parsed.ownedSkins) && parsed.ownedSkins.length > 0
-      ? parsed.ownedSkins
-      : ['cyber_cyan'];
-    const ownedEffects = Array.isArray(parsed.ownedEffects) && parsed.ownedEffects.length > 0
-      ? parsed.ownedEffects
-      : ['classic_sparks'];
+    const ownedSkins =
+      Array.isArray(parsed.ownedSkins) && parsed.ownedSkins.length > 0
+        ? parsed.ownedSkins
+        : ['cyber_cyan'];
+    const ownedEffects =
+      Array.isArray(parsed.ownedEffects) && parsed.ownedEffects.length > 0
+        ? parsed.ownedEffects
+        : ['classic_sparks'];
+    const ownedBuildings = Array.isArray(parsed.ownedBuildings) ? parsed.ownedBuildings : [];
     return {
       totalCoins: Math.max(0, Math.floor(Number(parsed.totalCoins ?? 0)) || 0),
       ownedSkins: ownedSkins as SkinId[],
       ownedEffects: ownedEffects as DeathEffectId[],
+      ownedBuildings: ownedBuildings as BuildingSkinId[],
       equippedSkin: (parsed.equippedSkin as SkinId) || 'cyber_cyan',
       equippedEffect: (parsed.equippedEffect as DeathEffectId) || 'classic_sparks',
     };

@@ -7,6 +7,7 @@ import {
   createTrainFrontTexture,
   createTrainSideTexture,
   createTunnelInteriorTexture,
+  createTunnelRoofTexture,
   TRAIN_LIVERIES,
 } from './textures';
 
@@ -15,6 +16,7 @@ export interface SharedAssetResources {
   jumpBarrierTex: THREE.CanvasTexture;
   rampDeckTex: THREE.CanvasTexture;
   tunnelTex: THREE.CanvasTexture;
+  tunnelRoofTex: THREE.CanvasTexture;
   trainFrontTextures: THREE.CanvasTexture[];
   trainSideTextures: THREE.CanvasTexture[];
   steelMat: THREE.MeshLambertMaterial;
@@ -50,6 +52,7 @@ export function createSharedAssetResources(): SharedAssetResources {
     jumpBarrierTex: createJumpBarrierTexture(),
     rampDeckTex: createRampDeckTexture(),
     tunnelTex: createTunnelInteriorTexture(),
+    tunnelRoofTex: createTunnelRoofTexture(),
     trainFrontTextures: TRAIN_LIVERIES.map((l) => createTrainFrontTexture(l)),
     trainSideTextures: TRAIN_LIVERIES.map((l) => createTrainSideTexture(l)),
     steelMat: new THREE.MeshLambertMaterial({ color: 0x64748b }),
@@ -98,7 +101,7 @@ export interface RunnerRig {
 
 /**
  * Lightweight, high-FPS sculpted athletic 3D runner using fast MeshLambertMaterial
- * with two-segment articulated knees & elbows, backpack, brimmed cap, and sneakers.
+ * with two-segment articulated knees & elbows, collar + neck, backpack, brimmed cap, and sneakers.
  */
 export function createRunnerRig(): RunnerRig {
   const root = new THREE.Group();
@@ -135,6 +138,10 @@ export function createRunnerRig(): RunnerRig {
   yoke.scale.set(1.08, 1, 0.74);
   torso.add(yoke);
 
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.18, 0.11, 10), jacketTrimMat);
+  collar.position.y = 0.59;
+  torso.add(collar);
+
   const backpack = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.24, 4, 8), packMat);
   backpack.scale.set(1.18, 1.0, 0.62);
   backpack.position.set(0, 0.34, 0.2);
@@ -149,12 +156,17 @@ export function createRunnerRig(): RunnerRig {
   torso.add(packGlow);
 
   const head = new THREE.Group();
-  head.position.y = 0.64;
+  head.position.y = 0.62;
   torso.add(head);
+
+  // Solid sculpted neck bridging smoothly from inside collar up into the skull (no floating head gap!)
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.105, 0.2, 10), skinMat);
+  neck.position.y = 0.05;
+  head.add(neck);
 
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 10), skinMat);
   skull.scale.set(0.94, 1.05, 0.98);
-  skull.position.y = 0.22;
+  skull.position.y = 0.21;
   head.add(skull);
 
   const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.196, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
@@ -458,44 +470,64 @@ export function createRealisticRamp(res: SharedAssetResources): THREE.Group {
 }
 
 /**
- * Ultra-lightweight arched concrete Subway Tunnel (3 meshes total!)
- * Tall enough (7.8m arch) for the runner to even ride on top of trains inside the tunnel.
+ * Flat-topped concrete Subway Overpass / Tunnel (5 lean meshes total!).
+ * Top deck sits cleanly at TUNNEL_ROOF_Y (5.05m) so players on top of trains
+ * can jump onto the flat tunnel roof and run across it!
  */
 export function createSubwayTunnel(res: SharedAssetResources): THREE.Group {
   const g = new THREE.Group();
-  const tunnelLen = 44;
-  const radius = 6.2;
+  const tunnelLen = GAME_CONSTANTS.TUNNEL_LENGTH;
+  const roofY = GAME_CONSTANTS.TUNNEL_ROOF_Y;
+  const halfW = 5.9;
+  const slabThick = 0.42;
 
-  // Arched half-cylinder tunnel shell (open-ended, rendered on BackSide/DoubleSide)
-  const archGeo = new THREE.CylinderGeometry(radius, radius, tunnelLen, 16, 1, true, 0, Math.PI);
-  archGeo.rotateZ(Math.PI / 2);
-  archGeo.rotateY(Math.PI / 2);
-  const archMat = new THREE.MeshLambertMaterial({
-    map: res.tunnelTex,
-    side: THREE.DoubleSide,
-  });
-  const arch = new THREE.Mesh(archGeo, archMat);
-  arch.position.set(0, 1.4, 0);
-  arch.scale.set(1.0, 1.05, 1.0);
-  g.add(arch);
+  const wallMat = new THREE.MeshLambertMaterial({ map: res.tunnelTex });
+  const roofTopMat = new THREE.MeshLambertMaterial({ map: res.tunnelRoofTex });
+  const concreteMat = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
+  const trimMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
 
-  // Heavy concrete entrance & exit portal collars
-  const portalMat = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
-  const portalGeo = new THREE.TorusGeometry(radius + 0.15, 0.48, 8, 18, Math.PI);
-  for (const pz of [tunnelLen * 0.5, -tunnelLen * 0.5]) {
-    const portal = new THREE.Mesh(portalGeo, portalMat);
-    portal.position.set(0, 1.4, pz);
-    portal.scale.set(1.0, 1.05, 1.0);
-    g.add(portal);
-  }
-
-  // Lower vertical concrete tunnel sidewalls bridging y=0 to y=1.4
-  const wallGeo = new THREE.BoxGeometry(0.55, 1.6, tunnelLen);
-  for (const sx of [-radius, radius]) {
-    const wall = new THREE.Mesh(wallGeo, portalMat);
-    wall.position.set(sx, 0.8, 0);
+  // Left & right thick concrete tunnel sidewalls
+  const wallGeo = new THREE.BoxGeometry(0.75, roofY, tunnelLen);
+  for (const sx of [-halfW, halfW]) {
+    const wall = new THREE.Mesh(wallGeo, [
+      wallMat,
+      wallMat,
+      concreteMat,
+      concreteMat,
+      concreteMat,
+      concreteMat,
+    ]);
+    wall.position.set(sx, roofY * 0.5, 0);
     g.add(wall);
   }
+
+  // Flat concrete roof deck slab (top flush with roofY = 5.05m!)
+  const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 + 0.8, slabThick, tunnelLen), [
+    concreteMat,
+    concreteMat,
+    roofTopMat, // +Y top surface the player runs on!
+    wallMat, // -Y underside ceiling visible when running inside the tunnel!
+    trimMat,
+    trimMat,
+  ]);
+  roofSlab.position.set(0, roofY - slabThick * 0.5, 0);
+  g.add(roofSlab);
+
+  // Low rooftop concrete parapet curbs along left & right edges of the flat tunnel top
+  const parapetGeo = new THREE.BoxGeometry(0.38, 0.42, tunnelLen);
+  for (const sx of [-(halfW + 0.15), halfW + 0.15]) {
+    const parapet = new THREE.Mesh(parapetGeo, trimMat);
+    parapet.position.set(sx, roofY + 0.21, 0);
+    g.add(parapet);
+  }
+
+  // Glowing cyan/amber entrance clearance beam across the front lip
+  const frontLip = new THREE.Mesh(
+    new THREE.BoxGeometry(halfW * 2 - 0.6, 0.14, 0.14),
+    res.amberGlowMat
+  );
+  frontLip.position.set(0, roofY - slabThick - 0.05, tunnelLen * 0.5);
+  g.add(frontLip);
 
   return g;
 }

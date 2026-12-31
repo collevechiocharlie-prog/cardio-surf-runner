@@ -60,8 +60,10 @@ export class GameEngine {
 
   private distanceUntilNextWave = 24;
   private tunnelZ: number | null = null;
-  private nextTunnelDist = 95;
+  private nextTunnelDist = 90;
   private coyoteTimerMs = 0;
+  private runSeed = 1;
+  private tunnelCoinSeq = 900_000;
   private obstacles: ObstacleEntity[] = [];
   private coins: CoinEntity[] = [];
 
@@ -90,6 +92,7 @@ export class GameEngine {
       runCycle: 0,
       laneTilt: 0,
       onTrain: false,
+      onTunnel: false,
     };
   }
 
@@ -193,8 +196,9 @@ export class GameEngine {
     this.player = this.createInitialPlayer();
     this.distanceUntilNextWave = 24;
     this.tunnelZ = null;
-    this.nextTunnelDist = 85;
+    this.nextTunnelDist = 80;
     this.coyoteTimerMs = 0;
+    this.runSeed = Math.floor(Math.random() * 1_000_000) + 1;
   }
 
   // --- Player Control Inputs (Camera Pose, Keyboard, Touch) ---
@@ -322,9 +326,10 @@ export class GameEngine {
       obs.z += dz;
     }
 
-    const wasOnTrain = this.player.onTrain;
-    const { supportY, onTrain } = this.computeSupportSurface();
+    const wasElevated = this.player.onTrain || this.player.onTunnel;
+    const { supportY, onTrain, onTunnel } = this.computeSupportSurface();
     this.player.onTrain = onTrain;
+    this.player.onTunnel = onTunnel;
 
     if (this.coyoteTimerMs > 0) {
       this.coyoteTimerMs = Math.max(0, this.coyoteTimerMs - dt * 1000);
@@ -342,17 +347,17 @@ export class GameEngine {
       this.player.y = supportY;
       this.player.vy = 0;
     } else if (this.player.y > supportY + 0.05) {
-      // Walked off the back or side of a train -> grant 150ms coyote-time so train-to-train jumps feel effortless!
+      // Walked off the back/side of a train or tunnel roof -> grant 150ms coyote-time!
       this.player.isJumping = true;
       this.player.vy = 0;
-      if (wasOnTrain) {
+      if (wasElevated) {
         this.coyoteTimerMs = 150;
       }
     } else {
       this.player.y = supportY;
     }
 
-    // Advance or occasionally spawn a decorative Subway Tunnel for variety
+    // Advance or spawn a flat-roofed Subway Tunnel with an approach ramped train & rooftop coin jackpot
     if (this.tunnelZ !== null) {
       this.tunnelZ += dz;
       if (this.tunnelZ > 42) {
@@ -360,7 +365,7 @@ export class GameEngine {
         this.nextTunnelDist = this.distance + 115 + Math.random() * 55;
       }
     } else if (this.distance >= this.nextTunnelDist) {
-      this.tunnelZ = -132;
+      this.spawnTunnelWithApproach();
     }
 
     // Duck timer
@@ -410,12 +415,78 @@ export class GameEngine {
     }
   }
 
-  private computeSupportSurface(): { supportY: number; onTrain: boolean } {
+  private spawnTunnelWithApproach(): void {
+    const tunnelHalf = GAME_CONSTANTS.TUNNEL_LENGTH * 0.5;
+    this.tunnelZ = -134; // Tunnel front portal at z = -112
+    const tunnelFrontZ = this.tunnelZ + tunnelHalf;
+
+    // Spawn a ramped approach train leading right up to the tunnel entrance so you can
+    // ride up the ramp onto the train and jump cleanly onto the flat tunnel roof!
+    const approachLane = ([-1, 0, 1] as Lane[])[Math.floor(Math.random() * 3)];
+    const trainLen = 11.5;
+    const trainZ = tunnelFrontZ + trainLen * 0.5 + 2.4;
+    const rampZ = trainZ + trainLen * 0.5 + GAME_CONSTANTS.RAMP_LENGTH * 0.5;
+
+    this.obstacles.push(
+      {
+        id: this.tunnelCoinSeq++,
+        kind: 'ramp',
+        lane: approachLane,
+        z: rampZ,
+        length: GAME_CONSTANTS.RAMP_LENGTH,
+        passed: false,
+        hit: false,
+        colorIndex: 0,
+      },
+      {
+        id: this.tunnelCoinSeq++,
+        kind: 'train',
+        lane: approachLane,
+        z: trainZ,
+        length: trainLen,
+        passed: false,
+        hit: false,
+        colorIndex: Math.floor(Math.random() * 3),
+      }
+    );
+
+    // Bonus coin trail running right along the flat tunnel roof!
+    const roofCoinY = GAME_CONSTANTS.TUNNEL_ROOF_Y + 0.95;
+    for (let i = 0; i < 10; i++) {
+      this.coins.push({
+        id: this.tunnelCoinSeq++,
+        lane: approachLane,
+        z: tunnelFrontZ - 3 - i * 3.8,
+        y: roofCoinY,
+        collected: false,
+      });
+    }
+
+    // Push next normal wave back so it doesn't overlap the approach train
+    this.distanceUntilNextWave = Math.max(this.distanceUntilNextWave, 26);
+  }
+
+  private computeSupportSurface(): { supportY: number; onTrain: boolean; onTunnel: boolean } {
     let supportY = 0;
     let onTrain = false;
+    let onTunnel = false;
     const laneTol = GAME_CONSTANTS.LANE_WIDTH * 0.44;
     const maxRampStepUp = 1.05;
 
+    // 1. Check flat Subway Tunnel roof (reachable ONLY by jumping from a train roof!)
+    if (this.tunnelZ !== null) {
+      const tunnelHalf = GAME_CONSTANTS.TUNNEL_LENGTH * 0.5;
+      const tFront = this.tunnelZ + tunnelHalf;
+      const tBack = this.tunnelZ - tunnelHalf;
+      if (0 <= tFront + 0.55 && 0 >= tBack - 0.55) {
+        if (this.player.y >= GAME_CONSTANTS.TUNNEL_ROOF_Y - 0.65) {
+          supportY = GAME_CONSTANTS.TUNNEL_ROOF_Y;
+          onTunnel = true;
+        }
+      }
+    }
+
+    // 2. Check ramps & train roofs
     for (const obs of this.obstacles) {
       if (obs.hit) continue;
       const laneCenterX = obs.lane * GAME_CONSTANTS.LANE_WIDTH;
@@ -429,9 +500,6 @@ export class GameEngine {
         if (0 <= frontZ + 0.35 && 0 >= backZ - 0.55) {
           const progress = Math.max(0, Math.min(1, (frontZ - 0) / obs.length));
           const rampY = progress * GAME_CONSTANTS.TRAIN_ROOF_Y;
-          // Only allow boarding/climbing the ramp if the deck is near or below the runner's feet.
-          // If the runner steps sideways into the tall back section of a ramp at ground level,
-          // do NOT teleport them up — let checkObstacleCollision register a side hit instead.
           if (rampY <= this.player.y + maxRampStepUp && rampY > supportY) {
             supportY = rampY;
             onTrain = progress > 0.3;
@@ -439,8 +507,9 @@ export class GameEngine {
         }
       } else if (obs.kind === 'train') {
         if (0 <= frontZ + 0.45 && 0 >= backZ - 0.45) {
-          // Player is high enough to ride smoothly on top of this train roof
-          if (this.player.y >= GAME_CONSTANTS.TRAIN_ROOF_Y - 0.85) {
+          // Strict height check: ground jump peaks at 2.09m (< 2.83m), so you MUST take a ramp
+          // or jump from another train to land on a train roof!
+          if (this.player.y >= GAME_CONSTANTS.TRAIN_ROOF_Y - 0.55) {
             if (GAME_CONSTANTS.TRAIN_ROOF_Y > supportY) {
               supportY = GAME_CONSTANTS.TRAIN_ROOF_Y;
               onTrain = true;
@@ -450,10 +519,13 @@ export class GameEngine {
       }
     }
 
-    return { supportY, onTrain };
+    return { supportY, onTrain, onTunnel };
   }
 
   private checkObstacleCollision(obs: ObstacleEntity): void {
+    // Running on top of the flat tunnel roof clears all ground/track obstacles underneath
+    if (this.player.y >= GAME_CONSTANTS.TUNNEL_ROOF_Y - 0.5) return;
+
     const laneCenterX = obs.lane * GAME_CONSTANTS.LANE_WIDTH;
     const lateralDist = Math.abs(this.player.x - laneCenterX);
     if (lateralDist > GAME_CONSTANTS.LANE_WIDTH * 0.36) return;
@@ -468,16 +540,13 @@ export class GameEngine {
     if (obs.kind === 'ramp') {
       const progress = Math.max(0, Math.min(1, (obsFront - 0) / obs.length));
       const rampY = progress * GAME_CONSTANTS.TRAIN_ROOF_Y;
-      // Climbing cleanly from the front lip or landing on top of the ramp is safe;
-      // swapping late into the tall side wall of the ramp triggers a real collision!
       if (rampY <= this.player.y + 1.05) return;
     } else if (obs.kind === 'low_barrier') {
       if (this.player.y >= 0.85) return;
     } else if (obs.kind === 'overhead_sign') {
       if (this.player.isDucking || this.player.y >= 2.8) return;
     } else if (obs.kind === 'train') {
-      // Safe if running or jumping on top of the train roof!
-      if (this.player.y >= GAME_CONSTANTS.TRAIN_ROOF_Y - 0.85) return;
+      if (this.player.y >= GAME_CONSTANTS.TRAIN_ROOF_Y - 0.55) return;
     }
 
     if (this.player.invulnMs > 0) return;
@@ -533,6 +602,8 @@ export class GameEngine {
       theme: this.tuning.theme,
       skinId: this.shopProfile.equippedSkin,
       deathEffectId: this.shopProfile.equippedEffect,
+      ownedBuildings: this.shopProfile.ownedBuildings,
+      runSeed: this.runSeed,
       hitEventSeq: this.hitEventSeq,
       timeSec: this.timeSec,
       speed: Math.round(this.speed * 10) / 10,
@@ -558,6 +629,7 @@ export class GameEngine {
         isJumping: this.player.isJumping,
         isDucking: this.player.isDucking,
         onTrain: this.player.onTrain,
+        onTunnel: this.player.onTunnel,
         invuln: this.player.invulnMs > 0,
         runCycle: Math.round(this.player.runCycle * 100) / 100,
         laneTilt: Math.round(this.player.laneTilt * 1000) / 1000,

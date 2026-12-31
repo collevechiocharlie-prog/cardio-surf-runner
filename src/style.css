@@ -751,9 +751,9 @@ body.casting-deck-active #camera-pip {
 }
 
 .shop-card {
-  max-width: 880px;
+  max-width: 1120px;
   text-align: left;
-  padding: 24px 30px;
+  padding: 22px 26px;
   max-height: 90vh;
   display: flex;
   flex-direction: column;
@@ -780,9 +780,13 @@ body.casting-deck-active #camera-pip {
 .shop-columns {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 18px;
+  gap: 16px;
   overflow-y: auto;
   padding-right: 4px;
+}
+
+.shop-columns.three-col {
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .shop-section h3 {

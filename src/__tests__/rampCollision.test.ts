@@ -59,4 +59,61 @@ describe('Ramp & Train Rooftop Physics', () => {
     expect(snap.player.onTrain).toBe(false);
     expect(snap.hearts).toBe(GAME_CONSTANTS.MAX_HEARTS - 1);
   });
+
+  it('prevents jumping onto a train directly from ground level', () => {
+    const audio = new SoundEngine();
+    audio.setEnabled(false);
+    const engine = new GameEngine({ ...DEFAULT_TUNING, soundEnabled: false }, audio);
+    engine.startImmediately();
+
+    // Place a train just ahead of the player with no ramp
+    injectObstacles(engine, [
+      { id: 20, kind: 'train', lane: 0, z: -10.5, length: 11.5, passed: false, hit: false, colorIndex: 0 },
+    ]);
+
+    // Jump from ground level right as the train arrives
+    engine.triggerJump();
+    let maxY = 0;
+    for (let i = 0; i < 35; i++) {
+      engine.step(0.016);
+      maxY = Math.max(maxY, engine.getSnapshot().player.y);
+    }
+
+    const snap = engine.getSnapshot();
+    // Peak ground jump is ~2.09m, well below the 3.38m train roof
+    expect(maxY).toBeLessThan(2.3);
+    expect(snap.player.onTrain).toBe(false);
+    expect(snap.hearts).toBe(GAME_CONSTANTS.MAX_HEARTS - 1);
+  });
+
+  it('allows jumping from on top of a train onto the flat subway tunnel roof', () => {
+    const audio = new SoundEngine();
+    audio.setEnabled(false);
+    const engine = new GameEngine({ ...DEFAULT_TUNING, soundEnabled: false }, audio);
+    engine.startImmediately();
+
+    // Put player on top of a train right before a flat-roofed tunnel
+    const internal = engine as unknown as {
+      player: { y: number; onTrain: boolean };
+      tunnelZ: number | null;
+    };
+    internal.player.y = GAME_CONSTANTS.TRAIN_ROOF_Y;
+    internal.player.onTrain = true;
+    internal.tunnelZ = -(GAME_CONSTANTS.TUNNEL_LENGTH * 0.5) - 6.0; // Front edge at z = -6.0
+
+    injectObstacles(engine, [
+      { id: 30, kind: 'train', lane: 0, z: -2.0, length: 11.5, passed: false, hit: false, colorIndex: 0 },
+    ]);
+
+    // Jump off the train roof toward the flat tunnel roof
+    engine.triggerJump();
+    for (let i = 0; i < 45; i++) {
+      engine.step(0.016);
+    }
+
+    const snap = engine.getSnapshot();
+    expect(snap.player.onTunnel).toBe(true);
+    expect(snap.player.y).toBeCloseTo(GAME_CONSTANTS.TUNNEL_ROOF_Y, 1);
+    expect(snap.hearts).toBe(GAME_CONSTANTS.MAX_HEARTS);
+  });
 });

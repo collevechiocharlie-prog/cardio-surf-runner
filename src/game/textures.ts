@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BuildingSkinId } from '../config/defaults';
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
@@ -460,13 +461,17 @@ export function createRealisticTrackTexture(isDay: boolean): THREE.CanvasTexture
 
 /**
  * High-performance 2D painted cityscape/skyline side backdrop (replaces 36 3D buildings!).
- * Drawn with transparent sky at top so the real 3D sky & horizon shine cleanly above the rooftops.
+ * Randomly mixes any purchased Shop 2D Building Skins into the skyline slots per run!
  */
-export function create2DSceneryBackdropTexture(isDay: boolean): THREE.CanvasTexture {
+export function create2DSceneryBackdropTexture(
+  isDay: boolean,
+  ownedBuildings: BuildingSkinId[] = [],
+  seed = 1
+): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(1024, 384);
   ctx.clearRect(0, 0, 1024, 384);
 
-  let s = isDay ? 8080 : 3030;
+  let s = (isDay ? 8080 : 3030) + seed * 997;
   const rand = () => {
     s = (s * 1664525 + 1013904223) % 4294967296;
     return s / 4294967296;
@@ -483,47 +488,50 @@ export function create2DSceneryBackdropTexture(isDay: boolean): THREE.CanvasText
     bx += bw - 6;
   }
 
-  // Foreground detailed 2D buildings along the track edge
   const dayPalettes = ['#f8fafc', '#f1f5f9', '#fef3c7', '#e0f2fe', '#ede9fe'];
   const nightPalettes = ['#162038', '#1c2541', '#1e1b4b', '#1b263b'];
   const nightLights = ['#38bdf8', '#fde68a', '#f472b6', '#fb923c', '#e0f2fe'];
 
   let fx = 0;
   while (fx < 1024) {
-    const bw = 66 + Math.floor(rand() * 56);
-    const bh = 135 + Math.floor(rand() * 185);
-    const topY = 384 - bh;
+    const bw = Math.min(1024 - fx, 78 + Math.floor(rand() * 44));
+    if (bw < 48) break;
 
-    const baseColor = isDay
-      ? dayPalettes[Math.floor(rand() * dayPalettes.length)]
-      : nightPalettes[Math.floor(rand() * nightPalettes.length)];
+    const useCustom = ownedBuildings.length > 0 && rand() < 0.36;
+    if (useCustom) {
+      const skin = ownedBuildings[Math.floor(rand() * ownedBuildings.length)];
+      drawCustomLandmarkBuilding(ctx, fx, bw, skin, isDay);
+    } else {
+      const bh = 140 + Math.floor(rand() * 175);
+      const topY = 384 - bh;
 
-    // Building facade body
-    ctx.fillStyle = baseColor;
-    ctx.fillRect(fx, topY, bw - 4, bh);
+      const baseColor = isDay
+        ? dayPalettes[Math.floor(rand() * dayPalettes.length)]
+        : nightPalettes[Math.floor(rand() * nightPalettes.length)];
 
-    // Subtle shaded side edge for 2.5D depth illusion on a flat 2D plane!
-    ctx.fillStyle = isDay ? 'rgba(100, 116, 139, 0.22)' : 'rgba(2, 6, 23, 0.45)';
-    ctx.fillRect(fx + bw - 14, topY, 10, bh);
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(fx, topY, bw - 4, bh);
 
-    // Roofline ledge / neon trim
-    ctx.fillStyle = isDay ? '#94a3b8' : nightLights[Math.floor(rand() * nightLights.length)];
-    ctx.fillRect(fx, topY, bw - 4, 5);
+      ctx.fillStyle = isDay ? 'rgba(100, 116, 139, 0.22)' : 'rgba(2, 6, 23, 0.45)';
+      ctx.fillRect(fx + bw - 14, topY, 10, bh);
 
-    // Windows grid
-    for (let wy = topY + 14; wy < 354; wy += 20) {
-      for (let wx = fx + 8; wx < fx + bw - 18; wx += 16) {
-        if (isDay) {
-          ctx.fillStyle = '#7dd3fc';
-          ctx.fillRect(wx, wy, 10, 12);
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-          ctx.fillRect(wx, wy, 5, 5);
-        } else {
-          const lit = rand() < 0.45;
-          ctx.fillStyle = lit ? nightLights[Math.floor(rand() * nightLights.length)] : '#090d1a';
-          ctx.globalAlpha = lit ? 0.65 + rand() * 0.35 : 0.85;
-          ctx.fillRect(wx, wy, 10, 12);
-          ctx.globalAlpha = 1;
+      ctx.fillStyle = isDay ? '#94a3b8' : nightLights[Math.floor(rand() * nightLights.length)];
+      ctx.fillRect(fx, topY, bw - 4, 5);
+
+      for (let wy = topY + 14; wy < 354; wy += 20) {
+        for (let wx = fx + 8; wx < fx + bw - 18; wx += 16) {
+          if (isDay) {
+            ctx.fillStyle = '#7dd3fc';
+            ctx.fillRect(wx, wy, 10, 12);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+            ctx.fillRect(wx, wy, 5, 5);
+          } else {
+            const lit = rand() < 0.45;
+            ctx.fillStyle = lit ? nightLights[Math.floor(rand() * nightLights.length)] : '#090d1a';
+            ctx.globalAlpha = lit ? 0.65 + rand() * 0.35 : 0.85;
+            ctx.fillRect(wx, wy, 10, 12);
+            ctx.globalAlpha = 1;
+          }
         }
       }
     }
@@ -541,6 +549,156 @@ export function create2DSceneryBackdropTexture(isDay: boolean): THREE.CanvasText
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   return tex;
+}
+
+function drawCustomLandmarkBuilding(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  w: number,
+  skin: BuildingSkinId,
+  isDay: boolean
+): void {
+  const usableW = w - 4;
+  if (skin === 'neon_arcade') {
+    const topY = 92;
+    const h = 384 - topY;
+    ctx.fillStyle = isDay ? '#312e81' : '#1e1b4b';
+    ctx.fillRect(x, topY, usableW, h);
+    // Neon magenta/cyan vertical frame bars
+    ctx.fillStyle = '#ec4899';
+    ctx.fillRect(x, topY, 6, h);
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(x + usableW - 6, topY, 6, h);
+    // Retro marquee banner
+    ctx.fillStyle = '#090d1a';
+    ctx.fillRect(x + 8, topY + 20, usableW - 16, 44);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x + 8, topY + 20, usableW - 16, 44);
+    ctx.fillStyle = '#f472b6';
+    ctx.font = '900 15px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ARCADE', x + usableW * 0.5, topY + 42);
+    // Striped retro storefront awning + pixel windows
+    for (let wy = topY + 82; wy < 328; wy += 24) {
+      ctx.fillStyle = (wy / 24) % 2 === 0 ? '#22d3ee' : '#f472b6';
+      ctx.fillRect(x + 12, wy, usableW - 24, 12);
+    }
+    ctx.fillStyle = '#fb7185';
+    ctx.fillRect(x + 4, 326, usableW - 8, 22);
+  } else if (skin === 'sakura_pagoda') {
+    // Tiered crimson-and-cream Japanese pagoda with curved eaves
+    const tiers = [
+      { y: 270, h: 88, inset: 4 },
+      { y: 196, h: 74, inset: 10 },
+      { y: 130, h: 66, inset: 16 },
+    ];
+    for (const t of tiers) {
+      ctx.fillStyle = isDay ? '#fff7ed' : '#f5d0c5';
+      ctx.fillRect(x + t.inset, t.y, usableW - t.inset * 2, t.h);
+      // Crimson pillars
+      ctx.fillStyle = '#b91c1c';
+      ctx.fillRect(x + t.inset, t.y, 7, t.h);
+      ctx.fillRect(x + usableW - t.inset - 7, t.y, 7, t.h);
+      // Warm paper lantern glow in center window
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(x + usableW * 0.5 - 10, t.y + 18, 20, 26);
+      // Sweeping dark-crimson pagoda eave roof
+      ctx.fillStyle = '#991b1b';
+      ctx.beginPath();
+      ctx.moveTo(x + t.inset - 10, t.y + 6);
+      ctx.lineTo(x + usableW * 0.5, t.y - 18);
+      ctx.lineTo(x + usableW - t.inset + 10, t.y + 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Spire finial
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x + usableW * 0.5 - 2, 82, 4, 34);
+  } else if (skin === 'cyber_billboard') {
+    const topY = 66;
+    const h = 384 - topY;
+    ctx.fillStyle = isDay ? '#0f172a' : '#020617';
+    ctx.fillRect(x, topY, usableW, h);
+    // Glass blue diagonal sheen
+    ctx.fillStyle = '#0284c7';
+    for (let wy = topY + 120; wy < 350; wy += 16) {
+      ctx.fillRect(x + 6, wy, usableW - 12, 7);
+    }
+    // Giant glowing holographic billboard screen
+    const bGrad = ctx.createLinearGradient(x, topY + 16, x + usableW, topY + 106);
+    bGrad.addColorStop(0, '#06b6d4');
+    bGrad.addColorStop(1, '#6366f1');
+    ctx.fillStyle = bGrad;
+    ctx.fillRect(x + 5, topY + 18, usableW - 10, 88);
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x + 5, topY + 18, usableW - 10, 88);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 14px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CARDIO', x + usableW * 0.5, topY + 50);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillText('SURF', x + usableW * 0.5, topY + 74);
+    // Rooftop antenna
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(x + usableW * 0.5 - 2, 24, 4, 44);
+  } else {
+    // Golden Skyscraper (Art-Deco Prestige Landmark)
+    const topY = 58;
+    const h = 384 - topY;
+    const gGrad = ctx.createLinearGradient(x, topY, x + usableW, topY);
+    gGrad.addColorStop(0, '#b45309');
+    gGrad.addColorStop(0.5, '#facc15');
+    gGrad.addColorStop(1, '#92400e');
+    ctx.fillStyle = gGrad;
+    ctx.fillRect(x + 2, topY + 42, usableW - 4, h - 42);
+    // Stepped art-deco crown + golden spire
+    ctx.fillRect(x + 12, topY + 16, usableW - 24, 28);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(x + usableW * 0.5 - 3, 18, 6, 56);
+    // Vertical sunlit marble/gold flutes & tall windows
+    ctx.fillStyle = isDay ? '#fffbeb' : '#1e293b';
+    for (let wx = x + 10; wx < x + usableW - 14; wx += 14) {
+      ctx.fillRect(wx, topY + 54, 7, 290);
+    }
+    ctx.fillStyle = '#fef9c3';
+    for (let wy = topY + 60; wy < 340; wy += 28) {
+      ctx.fillRect(x + 6, wy, usableW - 12, 4);
+    }
+  }
+}
+
+/**
+ * Flat concrete overpass deck texture for the top of jumpable Subway Tunnels.
+ */
+export function createTunnelRoofTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 512);
+
+  // Sunlit/concrete flat overpass deck
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Concrete expansion joint lines
+  ctx.fillStyle = '#475569';
+  for (let y = 0; y < 512; y += 64) {
+    ctx.fillRect(0, y, 256, 4);
+  }
+
+  // Yellow safety shoulder stripes along left & right parapet edges
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(14, 0, 10, 512);
+  ctx.fillRect(232, 0, 10, 512);
+
+  // Dashed white lane guide down the middle of the flat tunnel top
+  ctx.fillStyle = '#e2e8f0';
+  for (let y = 16; y < 512; y += 48) {
+    ctx.fillRect(124, y, 8, 24);
+  }
+
+  return toTexture(canvas, 1, 3);
 }
 
 /**

@@ -63,9 +63,13 @@ export class Renderer3D {
   private readonly curbMat: THREE.MeshLambertMaterial;
 
   // 2D scrolling painted side-scenery backdrops (2 draw calls total instead of 252!)
-  private readonly nightSceneryTex: THREE.CanvasTexture;
-  private readonly daySceneryTex: THREE.CanvasTexture;
-  private readonly sceneryMat: THREE.MeshBasicMaterial;
+  private nightSceneryLeftTex: THREE.CanvasTexture;
+  private nightSceneryRightTex: THREE.CanvasTexture;
+  private daySceneryLeftTex: THREE.CanvasTexture;
+  private daySceneryRightTex: THREE.CanvasTexture;
+  private readonly leftSceneryMat: THREE.MeshBasicMaterial;
+  private readonly rightSceneryMat: THREE.MeshBasicMaterial;
+  private currentSceneryKey = '';
 
   // Decorative Subway Tunnel (pooled single segment)
   private readonly tunnelGroup: THREE.Group;
@@ -126,11 +130,23 @@ export class Renderer3D {
     this.roadMat = new THREE.MeshLambertMaterial({ map: this.nightTrackTex });
     this.curbMat = new THREE.MeshLambertMaterial({ color: 0x374151 });
 
-    // 2D painted cityscape side backdrops
-    this.nightSceneryTex = create2DSceneryBackdropTexture(false);
-    this.daySceneryTex = create2DSceneryBackdropTexture(true);
-    this.sceneryMat = new THREE.MeshBasicMaterial({
-      map: this.nightSceneryTex,
+    // 2D painted cityscape side backdrops (separate left/right clones share one canvas each
+    // so both sides scroll toward the player with unmirrored building signage!)
+    this.nightSceneryLeftTex = create2DSceneryBackdropTexture(false);
+    this.nightSceneryRightTex = this.nightSceneryLeftTex.clone();
+    this.nightSceneryRightTex.needsUpdate = true;
+    this.daySceneryLeftTex = create2DSceneryBackdropTexture(true);
+    this.daySceneryRightTex = this.daySceneryLeftTex.clone();
+    this.daySceneryRightTex.needsUpdate = true;
+
+    this.leftSceneryMat = new THREE.MeshBasicMaterial({
+      map: this.nightSceneryLeftTex,
+      transparent: true,
+      alphaTest: 0.25,
+      side: THREE.DoubleSide,
+    });
+    this.rightSceneryMat = new THREE.MeshBasicMaterial({
+      map: this.nightSceneryRightTex,
       transparent: true,
       alphaTest: 0.25,
       side: THREE.DoubleSide,
@@ -303,12 +319,12 @@ export class Renderer3D {
 
     // 2D Painted Cityscape Side Scenery Panels (replaces all 36 3D buildings with just 2 draw calls!)
     const backdropGeo = new THREE.PlaneGeometry(180, 22);
-    const leftWall = new THREE.Mesh(backdropGeo, this.sceneryMat);
+    const leftWall = new THREE.Mesh(backdropGeo, this.leftSceneryMat);
     leftWall.rotation.y = Math.PI / 2;
     leftWall.position.set(-(roadWidth * 0.5 + 1.55), 11, -65);
     this.scene.add(leftWall);
 
-    const rightWall = new THREE.Mesh(backdropGeo, this.sceneryMat);
+    const rightWall = new THREE.Mesh(backdropGeo, this.rightSceneryMat);
     rightWall.rotation.y = -Math.PI / 2;
     rightWall.position.set(roadWidth * 0.5 + 1.55, 11, -65);
     this.scene.add(rightWall);
@@ -437,8 +453,10 @@ export class Renderer3D {
     this.roadMat.needsUpdate = true;
     this.curbMat.color.setHex(isDay ? 0x9ca3af : 0x374151);
 
-    this.sceneryMat.map = isDay ? this.daySceneryTex : this.nightSceneryTex;
-    this.sceneryMat.needsUpdate = true;
+    this.leftSceneryMat.map = isDay ? this.daySceneryLeftTex : this.nightSceneryLeftTex;
+    this.leftSceneryMat.needsUpdate = true;
+    this.rightSceneryMat.map = isDay ? this.daySceneryRightTex : this.nightSceneryRightTex;
+    this.rightSceneryMat.needsUpdate = true;
   }
 
   setPaused(paused: boolean): void {
@@ -465,14 +483,39 @@ export class Renderer3D {
     }
     this.updateParticles(dt);
 
-    // Scroll realistic railway track texture & 2D side cityscape panels via UV offset (0 geometry updates!)
+    // Rebuild 2D skyline textures once per run/purchase when custom building skins change
+    const buildings = snap.ownedBuildings ?? [];
+    const sceneryKey = `${snap.runSeed ?? 1}:${buildings.join(',')}`;
+    if (sceneryKey !== this.currentSceneryKey) {
+      this.currentSceneryKey = sceneryKey;
+      this.nightSceneryLeftTex.dispose();
+      this.nightSceneryRightTex.dispose();
+      this.daySceneryLeftTex.dispose();
+      this.daySceneryRightTex.dispose();
+      this.nightSceneryLeftTex = create2DSceneryBackdropTexture(false, buildings, snap.runSeed ?? 1);
+      this.nightSceneryRightTex = this.nightSceneryLeftTex.clone();
+      this.nightSceneryRightTex.needsUpdate = true;
+      this.daySceneryLeftTex = create2DSceneryBackdropTexture(true, buildings, snap.runSeed ?? 1);
+      this.daySceneryRightTex = this.daySceneryLeftTex.clone();
+      this.daySceneryRightTex.needsUpdate = true;
+      const isDay = this.currentTheme === 'day';
+      this.leftSceneryMat.map = isDay ? this.daySceneryLeftTex : this.nightSceneryLeftTex;
+      this.leftSceneryMat.needsUpdate = true;
+      this.rightSceneryMat.map = isDay ? this.daySceneryRightTex : this.nightSceneryRightTex;
+      this.rightSceneryMat.needsUpdate = true;
+    }
+
+    // Scroll realistic railway track texture & BOTH 2D side panels toward the player at 1:1 speed!
     const activeTrackTex = this.currentTheme === 'day' ? this.dayTrackTex : this.nightTrackTex;
     activeTrackTex.offset.y = -(snap.distance * 0.0914) % 1;
 
-    const activeSceneryTex = this.currentTheme === 'day' ? this.daySceneryTex : this.nightSceneryTex;
-    activeSceneryTex.offset.x = (snap.distance * 0.0166) % 1;
+    const leftTex = this.currentTheme === 'day' ? this.daySceneryLeftTex : this.nightSceneryLeftTex;
+    const rightTex = this.currentTheme === 'day' ? this.daySceneryRightTex : this.nightSceneryRightTex;
+    const scrollPhase = (snap.distance / 60) % 1;
+    leftTex.offset.x = scrollPhase;
+    rightTex.offset.x = -scrollPhase;
 
-    // Position occasional decorative Subway Tunnel
+    // Position occasional flat-topped Subway Tunnel
     if (snap.tunnelZ !== null && snap.tunnelZ !== undefined) {
       this.tunnelGroup.visible = true;
       this.tunnelGroup.position.set(0, 0, snap.tunnelZ);
@@ -483,7 +526,11 @@ export class Renderer3D {
     // Animate runner
     this.animateRunner(snap);
 
-    const shadowBaseY = snap.player.onTrain ? GAME_CONSTANTS.TRAIN_ROOF_Y + 0.04 : 0.04;
+    const shadowBaseY = snap.player.onTunnel
+      ? GAME_CONSTANTS.TUNNEL_ROOF_Y + 0.04
+      : snap.player.onTrain
+        ? GAME_CONSTANTS.TRAIN_ROOF_Y + 0.04
+        : 0.04;
     const heightAboveShadow = Math.max(0, snap.player.y - (shadowBaseY - 0.04));
     const shadowScale = Math.max(0.35, 1 - heightAboveShadow * 0.18);
     this.playerShadow.position.set(snap.player.x, shadowBaseY, GAME_CONSTANTS.PLAYER_Z);

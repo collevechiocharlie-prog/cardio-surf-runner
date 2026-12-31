@@ -1,7 +1,9 @@
 import {
+  BUILDING_SKINS,
   DEATH_EFFECTS,
   saveShopProfile,
   SKINS,
+  type BuildingSkinId,
   type DeathEffectId,
   type ShopProfile,
   type SkinId,
@@ -12,6 +14,7 @@ export class ShopModal {
   private readonly balanceEl: HTMLElement;
   private readonly skinsGridEl: HTMLElement;
   private readonly effectsGridEl: HTMLElement;
+  private readonly buildingsGridEl: HTMLElement;
 
   private profile: ShopProfile;
   private readonly onChange: (next: ShopProfile) => void;
@@ -24,6 +27,7 @@ export class ShopModal {
     this.balanceEl = document.getElementById('shop-coin-balance')!;
     this.skinsGridEl = document.getElementById('shop-skins-grid')!;
     this.effectsGridEl = document.getElementById('shop-effects-grid')!;
+    this.buildingsGridEl = document.getElementById('shop-buildings-grid')!;
 
     document.getElementById('btn-close-shop')?.addEventListener('click', () => this.close());
     document.getElementById('btn-done-shop')?.addEventListener('click', () => this.close());
@@ -91,6 +95,19 @@ export class ShopModal {
     this.onChange({ ...this.profile });
   }
 
+  private buyBuilding(id: BuildingSkinId, price: number): void {
+    if (this.profile.ownedBuildings.includes(id)) return;
+    if (this.profile.totalCoins < price) return;
+    this.profile = {
+      ...this.profile,
+      totalCoins: this.profile.totalCoins - price,
+      ownedBuildings: [...this.profile.ownedBuildings, id],
+    };
+    saveShopProfile(this.profile);
+    this.render();
+    this.onChange({ ...this.profile });
+  }
+
   private render(): void {
     this.balanceEl.textContent = `● ${this.profile.totalCoins.toLocaleString()}`;
 
@@ -114,12 +131,12 @@ export class ShopModal {
       const title = document.createElement('strong');
       title.textContent = skin.name;
       const sub = document.createElement('span');
-      sub.textContent = owned ? (equipped ? 'Active Skin' : 'Owned') : `${skin.price} coins`;
+      sub.textContent = owned ? (equipped ? 'Active Skin' : 'Owned') : `${skin.price.toLocaleString()} coins`;
       info.append(title, sub);
 
       const btn = document.createElement('button');
       btn.className = equipped ? 'shop-btn active' : owned ? 'shop-btn' : 'shop-btn buy';
-      btn.textContent = equipped ? 'Equipped' : owned ? 'Equip' : `Buy ● ${skin.price}`;
+      btn.textContent = equipped ? 'Equipped' : owned ? 'Equip' : `Buy ● ${skin.price.toLocaleString()}`;
       btn.disabled = equipped || (!owned && !canAfford);
       btn.addEventListener('click', () => this.buyOrEquipSkin(skin.id, skin.price));
 
@@ -147,17 +164,47 @@ export class ShopModal {
       const title = document.createElement('strong');
       title.textContent = eff.name;
       const sub = document.createElement('span');
-      sub.textContent = owned ? (equipped ? 'Active Effect' : 'Owned') : `${eff.price} coins`;
+      sub.textContent = owned ? (equipped ? 'Active Effect' : 'Owned') : `${eff.price.toLocaleString()} coins`;
       info.append(title, sub);
 
       const btn = document.createElement('button');
       btn.className = equipped ? 'shop-btn active' : owned ? 'shop-btn' : 'shop-btn buy';
-      btn.textContent = equipped ? 'Equipped' : owned ? 'Equip' : `Buy ● ${eff.price}`;
+      btn.textContent = equipped ? 'Equipped' : owned ? 'Equip' : `Buy ● ${eff.price.toLocaleString()}`;
       btn.disabled = equipped || (!owned && !canAfford);
       btn.addEventListener('click', () => this.buyOrEquipEffect(eff.id, eff.price));
 
       card.append(swatch, info, btn);
       this.effectsGridEl.appendChild(card);
+    }
+
+    this.buildingsGridEl.innerHTML = '';
+    for (const b of BUILDING_SKINS) {
+      const owned = this.profile.ownedBuildings.includes(b.id);
+      const canAfford = this.profile.totalCoins >= b.price;
+
+      const card = document.createElement('div');
+      card.className = `shop-item ${owned ? 'equipped' : ''}`;
+
+      const swatch = document.createElement('div');
+      swatch.className = 'shop-swatch';
+      swatch.style.background = `linear-gradient(135deg, ${b.previewFrom}, ${b.previewTo})`;
+
+      const info = document.createElement('div');
+      info.className = 'shop-item-info';
+      const title = document.createElement('strong');
+      title.textContent = b.name;
+      const sub = document.createElement('span');
+      sub.textContent = owned ? 'In Random City Rotation' : b.description;
+      info.append(title, sub);
+
+      const btn = document.createElement('button');
+      btn.className = owned ? 'shop-btn active' : 'shop-btn buy';
+      btn.textContent = owned ? 'Unlocked' : `Buy ● ${b.price.toLocaleString()}`;
+      btn.disabled = owned || !canAfford;
+      btn.addEventListener('click', () => this.buyBuilding(b.id, b.price));
+
+      card.append(swatch, info, btn);
+      this.buildingsGridEl.appendChild(card);
     }
   }
 }

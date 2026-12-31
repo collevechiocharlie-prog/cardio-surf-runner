@@ -1,4 +1,4 @@
-import type { DeathEffectId, SkinId, ThemeMode } from '../config/defaults';
+import type { BuildingSkinId, DeathEffectId, SkinId, ThemeMode } from '../config/defaults';
 
 export type Lane = -1 | 0 | 1;
 
@@ -45,6 +45,7 @@ export interface PlayerState {
   runCycle: number;
   laneTilt: number;
   onTrain: boolean;
+  onTunnel: boolean;
 }
 
 export interface FrameSnapshot {
@@ -52,6 +53,8 @@ export interface FrameSnapshot {
   theme: ThemeMode;
   skinId: SkinId;
   deathEffectId: DeathEffectId;
+  ownedBuildings: BuildingSkinId[];
+  runSeed: number;
   hitEventSeq: number;
   timeSec: number;
   speed: number;
@@ -77,6 +80,7 @@ export interface FrameSnapshot {
     isJumping: boolean;
     isDucking: boolean;
     onTrain: boolean;
+    onTunnel: boolean;
     invuln: boolean;
     runCycle: number;
     laneTilt: number;
